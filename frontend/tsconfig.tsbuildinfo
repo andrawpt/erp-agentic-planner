@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/bpmneditorpanel.tsx","./src/components/codeblock.tsx","./src/components/header.tsx","./src/components/planviewer.tsx","./src/components/semanticdeltaviewer.tsx","./src/components/toolbar.tsx","./src/services/api.ts","./src/types/index.ts"],"version":"5.9.3"}

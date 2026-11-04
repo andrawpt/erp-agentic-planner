@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #08090d;
+  color: #f1f5f9;
+  font-family: Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Interactive affordances per Antislop R-39 */
+button,
+[role="button"],
+a,
+summary,
+select {
+  cursor: pointer;
+  user-select: none;
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"],
+input:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+/* Accessible, clean focus rings per Antislop R-32 */
+:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+/* Minimalist scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1c202d;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #292f42;
+}
+
+/* VS Code Dark+ Code Syntax Highlighting */
+.vscode-code-block {
+  font-family: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  tab-size: 2;
+  color: #d4d4d4;
+}
+
+.vscode-code-block .token.comment,
+.vscode-code-block .token.prolog,
+.vscode-code-block .token.doctype,
+.vscode-code-block .token.cdata {
+  color: #6a9955;
+  font-style: italic;
+}
+
+.vscode-code-block .token.punctuation {
+  color: #94a3b8;
+}
+
+.vscode-code-block .token.property,
+.vscode-code-block .token.tag,
+.vscode-code-block .token.constant,
+.vscode-code-block .token.symbol,
+.vscode-code-block .token.deleted {
+  color: #38bdf8;
+}
+
+.vscode-code-block .token.boolean,
+.vscode-code-block .token.number {
+  color: #a3e635;
+}
+
+.vscode-code-block .token.selector,
+.vscode-code-block .token.attr-name,
+.vscode-code-block .token.string,
+.vscode-code-block .token.char,
+.vscode-code-block .token.builtin,
+.vscode-code-block .token.inserted {
+  color: #fb923c;
+}
+
+.vscode-code-block .token.operator,
+.vscode-code-block .token.entity,
+.vscode-code-block .token.url {
+  color: #cbd5e1;
+}
+
+.vscode-code-block .token.atrule,
+.vscode-code-block .token.attr-value,
+.vscode-code-block .token.keyword {
+  color: #60a5fa;
+}
+
+.vscode-code-block .token.function,
+.vscode-code-block .token.class-name {
+  color: #fde047;
+}
+
+.vscode-code-block .token.regex,
+.vscode-code-block .token.important,
+.vscode-code-block .token.variable {
+  color: #7dd3fc;
+}
+
+.vscode-code-block .token.type {
+  color: #2dd4bf;
+}

@@ -1,0 +1,141 @@
+import xml.etree.ElementTree as ET
+from typing import Dict, List, Optional
+from app.schemas.bpmn import BPMNModel, BPMNNode, BPMNSequenceFlow, BPMNMessageFlow
+
+
+class BPMNParser:
+    NODE_TAGS = {
+        "task",
+        "userTask",
+        "serviceTask",
+        "sendTask",
+        "receiveTask",
+        "manualTask",
+        "businessRuleTask",
+        "scriptTask",
+        "callActivity",
+        "subProcess",
+        "startEvent",
+        "endEvent",
+        "intermediateCatchEvent",
+        "intermediateThrowEvent",
+        "boundaryEvent",
+        "exclusiveGateway",
+        "parallelGateway",
+        "inclusiveGateway",
+        "eventBasedGateway",
+        "complexGateway",
+    }
+
+    @staticmethod
+    def _strip_ns(tag: str) -> str:
+        if "}" in tag:
+            return tag.split("}", 1)[1]
+        return tag
+
+    def parse(self, xml_content: str) -> BPMNModel:
+        if not xml_content or not xml_content.strip():
+            raise ValueError("BPMN XML content is empty")
+
+        try:
+            root = ET.fromstring(xml_content.strip())
+        except ET.ParseError as e:
+            raise ValueError(f"Invalid BPMN XML: {str(e)}") from e
+
+        model_id = root.attrib.get("id", "definitions")
+        model_name = root.attrib.get("name", "")
+
+        node_to_lane: Dict[str, str] = {}
+        lanes_map: Dict[str, List[str]] = {}
+
+        for lane_elem in root.iter():
+            tag = self._strip_ns(lane_elem.tag)
+            if tag == "lane":
+                lane_name = lane_elem.attrib.get("name") or lane_elem.attrib.get("id", "Unknown Lane")
+                lanes_map.setdefault(lane_name, [])
+                for child in lane_elem:
+                    child_tag = self._strip_ns(child.tag)
+                    if child_tag == "flowNodeRef":
+                        ref_id = (child.text or "").strip()
+                        if ref_id:
+                            node_to_lane[ref_id] = lane_name
+                            lanes_map[lane_name].append(ref_id)
+
+        nodes: Dict[str, BPMNNode] = {}
+        sequence_flows: Dict[str, BPMNSequenceFlow] = {}
+        message_flows: Dict[str, BPMNMessageFlow] = {}
+
+        for elem in root.iter():
+            tag = self._strip_ns(elem.tag)
+
+            if tag == "sequenceFlow":
+                flow_id = elem.attrib.get("id", "")
+                if flow_id:
+                    cond_text = None
+                    for child in elem:
+                        if self._strip_ns(child.tag) == "conditionExpression":
+                            cond_text = (child.text or "").strip()
+
+                    sequence_flows[flow_id] = BPMNSequenceFlow(
+                        id=flow_id,
+                        name=elem.attrib.get("name", ""),
+                        source_ref=elem.attrib.get("sourceRef", ""),
+                        target_ref=elem.attrib.get("targetRef", ""),
+                        condition=cond_text,
+                    )
+
+            elif tag == "messageFlow":
+                flow_id = elem.attrib.get("id", "")
+                if flow_id:
+                    message_flows[flow_id] = BPMNMessageFlow(
+                        id=flow_id,
+                        name=elem.attrib.get("name", ""),
+                        source_ref=elem.attrib.get("sourceRef", ""),
+                        target_ref=elem.attrib.get("targetRef", ""),
+                    )
+
+            elif tag in self.NODE_TAGS:
+                node_id = elem.attrib.get("id", "")
+                if not node_id:
+                    continue
+
+                incoming = []
+                outgoing = []
+                for child in elem:
+                    child_tag = self._strip_ns(child.tag)
+                    if child_tag == "incoming" and child.text:
+                        incoming.append(child.text.strip())
+                    elif child_tag == "outgoing" and child.text:
+                        outgoing.append(child.text.strip())
+
+                attrs = {k: v for k, v in elem.attrib.items() if k not in ("id", "name")}
+
+                nodes[node_id] = BPMNNode(
+                    id=node_id,
+                    name=elem.attrib.get("name", ""),
+                    type=tag,
+                    lane=node_to_lane.get(node_id),
+                    incoming=incoming,
+                    outgoing=outgoing,
+                    attributes=attrs,
+                )
+
+        for flow in sequence_flows.values():
+            if flow.source_ref in nodes and flow.id not in nodes[flow.source_ref].outgoing:
+                nodes[flow.source_ref].outgoing.append(flow.id)
+            if flow.target_ref in nodes and flow.id not in nodes[flow.target_ref].incoming:
+                nodes[flow.target_ref].incoming.append(flow.id)
+
+        return BPMNModel(
+            id=model_id,
+            name=model_name,
+            nodes=nodes,
+            sequence_flows=sequence_flows,
+            message_flows=message_flows,
+            lanes=lanes_map,
+        )
+
+
+def parse_bpmn(xml_content: str) -> BPMNModel:
+    return BPMNParser().parse(xml_content)
+
