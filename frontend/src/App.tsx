@@ -30,6 +30,7 @@ export function App() {
   const [delta, setDelta] = useState<BPMNDelta | null>(null)
 
   const [planMarkdown, setPlanMarkdown] = useState<string>('')
+  const [executionSpec, setExecutionSpec] = useState<Record<string, any> | null>(null)
   const [retrievedCount, setRetrievedCount] = useState<number>(0)
 
   const [isDiffLoading, setIsDiffLoading] = useState<boolean>(false)
@@ -115,6 +116,7 @@ export function App() {
 
       const res = await generateEngineeringPlan(oldXml, newXml)
       setPlanMarkdown(res.plan_markdown)
+      setExecutionSpec(res.execution_spec || null)
       setRetrievedCount(res.retrieved_chunks_count)
       addToast('success', `Synthesized architecture plan referencing ${res.retrieved_chunks_count} codebase chunks.`)
     } catch (err: any) {
@@ -166,7 +168,7 @@ export function App() {
 
         {/* Right Plan Workspace Panel */}
         <section className="rounded-xl border border-border/80 overflow-hidden flex flex-col bg-surface shadow-panel">
-          <PlanViewer markdown={planMarkdown} retrievedCount={retrievedCount} />
+          <PlanViewer markdown={planMarkdown} executionSpec={executionSpec} retrievedCount={retrievedCount} />
         </section>
       </main>
 

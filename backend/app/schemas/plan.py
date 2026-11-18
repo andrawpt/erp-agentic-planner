@@ -12,6 +12,7 @@ class GeneratePlanRequest(BaseModel):
 
 class GeneratePlanResponse(BaseModel):
     plan_markdown: str
+    execution_spec: Optional[Dict[str, Any]] = None
     delta_summary: Dict[str, Any]
     retrieved_chunks_count: int
     provider: str

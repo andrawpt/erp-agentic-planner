@@ -136,6 +136,8 @@ def delta_to_spec_format(delta: BPMNDelta) -> Dict[str, Any]:
                 "name": node.name,
                 "type": node.type,
                 "lane": node.lane,
+                "incoming": node.incoming,
+                "outgoing": node.outgoing,
             }
             for node in delta.added_nodes
         ],
@@ -160,17 +162,28 @@ def delta_to_spec_format(delta: BPMNDelta) -> Dict[str, Any]:
         "added_flows": [
             {
                 "id": flow.id,
+                "name": flow.name,
                 "source": flow.source_ref,
                 "target": flow.target_ref,
                 "condition": flow.condition,
             }
             for flow in delta.added_flows
         ],
+        "modified_flows": [
+            {
+                "id": fmod.id,
+                "name": fmod.name,
+                "changed_fields": fmod.changed_fields,
+            }
+            for fmod in delta.modified_flows
+        ],
         "removed_flows": [
             {
                 "id": flow.id,
+                "name": flow.name,
                 "source": flow.source_ref,
                 "target": flow.target_ref,
+                "condition": flow.condition,
             }
             for flow in delta.removed_flows
         ],

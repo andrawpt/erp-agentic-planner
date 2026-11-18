@@ -53,6 +53,7 @@ export interface LLMInfo {
 
 export interface PlanResponse {
   plan_markdown: string
+  execution_spec?: Record<string, any> | null
   delta_summary: Record<string, any>
   retrieved_chunks_count: number
   provider: string

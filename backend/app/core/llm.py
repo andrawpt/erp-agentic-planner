@@ -30,6 +30,8 @@ class LLMFactory:
         )
 
         if active_provider == "google":
+            if active_model.startswith("google/"):
+                active_model = active_model.split("/", 1)[1]
             if not settings.GOOGLE_API_KEY:
                 raise ValueError(
                     "GOOGLE_API_KEY is not set. Please set it in your environment or .env file."
@@ -120,6 +122,8 @@ class LLMFactory:
                     ) from e
 
         elif active_provider in ("openrouter", "open_router"):
+            if active_model.startswith("gemini-"):
+                active_model = f"google/{active_model}"
             api_key = settings.OPENROUTER_API_KEY or settings.OPENAI_API_KEY
             if not api_key:
                 raise ValueError(

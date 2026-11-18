@@ -4,6 +4,7 @@ import { CodeBlock } from './CodeBlock'
 
 interface PlanViewerProps {
   markdown: string
+  executionSpec?: Record<string, any> | null
   retrievedCount?: number
 }
 
@@ -87,26 +88,39 @@ function renderInline(text: string): React.ReactNode {
   return parts.length > 0 ? parts : text
 }
 
-export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown }) => {
+export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec }) => {
   const [copied, setCopied] = useState(false)
-  const [viewMode, setViewMode] = useState<'rendered' | 'raw'>('rendered')
+  const [viewMode, setViewMode] = useState<'rendered' | 'raw' | 'json'>('rendered')
 
   const cleanedText = cleanMarkdown(markdown)
+  const jsonText = executionSpec ? JSON.stringify(executionSpec, null, 2) : ''
 
   const handleCopy = () => {
-    if (!cleanedText) return
-    navigator.clipboard.writeText(cleanedText)
+    const targetText = viewMode === 'json' ? jsonText : cleanedText
+    if (!targetText) return
+    navigator.clipboard.writeText(targetText)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
 
   const handleDownload = () => {
     if (!cleanedText) return
+    const dateSuffix = new Date().toISOString().slice(0, 10)
+    if (viewMode === 'json' && jsonText) {
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `engineering-plan-${dateSuffix}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      return
+    }
     const blob = new Blob([cleanedText], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `engineering-plan-${new Date().toISOString().slice(0, 10)}.md`
+    a.download = `engineering-plan-${dateSuffix}.md`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -340,6 +354,20 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown }) => {
               <Code className="w-3 h-3" />
               <span>Raw MD</span>
             </button>
+            {executionSpec && (
+              <button
+                type="button"
+                onClick={() => setViewMode('json')}
+                className={`px-2.5 py-1 rounded transition-colors text-xs font-medium inline-flex items-center gap-1.5 ${
+                  viewMode === 'json'
+                    ? 'bg-surface-elevated text-slate-100 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Code className="w-3 h-3" />
+                <span>JSON Spec</span>
+              </button>
+            )}
           </div>
 
           <button
@@ -347,7 +375,7 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown }) => {
             onClick={handleCopy}
             disabled={!cleanedText}
             className="h-7 px-2.5 rounded-md text-xs font-medium text-slate-300 hover:text-slate-100 bg-surface-subtle hover:bg-surface-elevated border border-border/60 disabled:opacity-40 transition-colors inline-flex items-center gap-1.5"
-            title="Copy markdown to clipboard"
+            title={viewMode === 'json' ? 'Copy JSON execution spec' : 'Copy markdown to clipboard'}
           >
             {copied ? (
               <>
@@ -367,10 +395,10 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown }) => {
             onClick={handleDownload}
             disabled={!cleanedText}
             className="h-7 px-2.5 rounded-md text-xs font-medium text-slate-300 hover:text-slate-100 bg-surface-subtle hover:bg-surface-elevated border border-border/60 disabled:opacity-40 transition-colors inline-flex items-center gap-1.5"
-            title="Download markdown plan"
+            title={viewMode === 'json' ? 'Download JSON execution spec' : 'Download markdown plan'}
           >
             <Download className="w-3.5 h-3.5 text-slate-400" />
-            <span>Export</span>
+            <span>{viewMode === 'json' ? 'Export JSON' : 'Export MD'}</span>
           </button>
         </div>
       </div>
@@ -389,6 +417,10 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown }) => {
               </p>
             </div>
           </div>
+        ) : viewMode === 'json' && jsonText ? (
+          <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap leading-relaxed p-4 bg-surface-subtle/80 rounded-lg border border-border/70">
+            {jsonText}
+          </pre>
         ) : viewMode === 'raw' ? (
           <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap leading-relaxed p-4 bg-surface-subtle/80 rounded-lg border border-border/70">
             {cleanedText}

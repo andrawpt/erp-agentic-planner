@@ -29,7 +29,20 @@ class CodebaseIndexer:
     def infer_domain(self, path: str, content: str = "") -> str:
         lower_path = path.lower()
         for dom in ["purchasing", "sales", "inventory", "finance", "auth", "masterdata", "reporting", "audit"]:
-            if f"/{dom}/" in lower_path or f"/{dom}." in lower_path or f"-{dom}." in lower_path:
+            if f"/{dom}/" in lower_path or f"/{dom}." in lower_path or f"-{dom}." in lower_path or lower_path.startswith(dom):
+                return dom
+
+        combined = f"{lower_path} {content.lower()}"
+        domain_keywords = [
+            ("purchasing", ["purchase_request", "purchase_order", "goods_receipt", "purchasing", "p2p", "procure-to-pay"]),
+            ("sales", ["sales_order", "deliveries", "delivery_lines", "order-to-cash", "o2c"]),
+            ("inventory", ["inventory_adjustment", "stock_movement", "stock_balance"]),
+            ("finance", ["supplier_invoice", "customer_invoice", "payment", "journal_entries", "accounts"]),
+            ("auth", ["users", "sessions", "roles", "permissions", "password_reset", "activation_tokens"]),
+            ("masterdata", ["products", "customers", "suppliers", "warehouses"]),
+        ]
+        for dom, keywords in domain_keywords:
+            if any(kw in combined for kw in keywords):
                 return dom
 
         bpmn_ids = self.extract_bpmn_ids(content)
@@ -174,28 +187,33 @@ class CodebaseIndexer:
                     continue
 
                 rel_path = os.path.relpath(sql_file, self.base_dir)
-                table_blocks = re.split(r"(?i)(?=CREATE\s+TABLE)", sql_content)
+                sql_base = os.path.basename(sql_file)
+                # Split on top-level CREATE/ALTER TABLE while keeping *_lines tables paired with their parent table
+                table_blocks = re.split(r"(?i)(?=(?:CREATE|ALTER)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+|IF\s+EXISTS\s+)?(?![a-zA-Z0-9_]+_lines\b))", sql_content)
                 for b_idx, block in enumerate(table_blocks):
                     block_str = block.strip()
                     if not block_str:
                         continue
 
-                    tbl_match = re.search(r"(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_]+)", block_str)
-                    tbl_name = tbl_match.group(1) if tbl_match else f"migration_{b_idx}"
+                    tbl_match = re.search(
+                        r"(?i)(?:CREATE|ALTER)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+|IF\s+EXISTS\s+)?([a-zA-Z0-9_]+)",
+                        block_str,
+                    )
+                    tbl_name = tbl_match.group(1) if tbl_match else f"block_{b_idx}"
                     domain = self.infer_domain(tbl_name, block_str)
                     bpmn_ids = self.extract_bpmn_ids(block_str)
 
-                    chunk_id = f"backend:migration:{tbl_name}"
+                    chunk_id = f"backend:migration:{sql_base}:{b_idx}:{tbl_name}"
                     chunks.append(
                         DocumentChunk(
                             id=chunk_id,
                             content=block_str,
                             source_path=rel_path,
                             layer="backend",
-                            type="model",
+                            type="migration",
                             domain=domain,
                             bpmn_ids=bpmn_ids,
-                            metadata={"table_name": tbl_name},
+                            metadata={"table_name": tbl_name, "file": sql_base},
                         )
                     )
 

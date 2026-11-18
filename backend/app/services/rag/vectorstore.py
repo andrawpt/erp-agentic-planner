@@ -76,21 +76,17 @@ class RAGVectorStore:
     ) -> List[DocumentChunk]:
         candidate_ids: Set[str] = set()
 
-        if bpmn_ids:
-            for bid in bpmn_ids:
-                if bid in self.bpmn_index:
-                    candidate_ids.update(self.bpmn_index[bid])
-
         if layer and layer in self.layer_index:
-            layer_candidates = self.layer_index[layer]
-            candidate_ids = (candidate_ids & layer_candidates) if candidate_ids else set(layer_candidates)
-
-        if domain and domain in self.domain_index:
-            domain_candidates = self.domain_index[domain]
-            candidate_ids = (candidate_ids & domain_candidates) if candidate_ids else set(domain_candidates)
-
-        if not candidate_ids:
+            candidate_ids = set(self.layer_index[layer])
+        else:
             candidate_ids = set(self.chunks.keys())
+
+        if domain and domain in self.domain_index and layer != "css":
+            domain_candidates = self.domain_index[domain]
+            general_candidates = self.domain_index.get("general", set())
+            filtered = candidate_ids & (domain_candidates | general_candidates)
+            if filtered:
+                candidate_ids = filtered
 
         query_tokens = self._tokenize(query)
         if bpmn_ids:
