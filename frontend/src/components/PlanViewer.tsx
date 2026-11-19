@@ -1,10 +1,12 @@
-import React, { useState } from 'react'
-import { Copy, Check, Download, FileText, Code } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Copy, Check, Download, FileText, Code, ListChecks } from 'lucide-react'
 import { CodeBlock } from './CodeBlock'
+import type { PlanItem } from '../types'
 
 interface PlanViewerProps {
   markdown: string
   executionSpec?: Record<string, any> | null
+  plans?: PlanItem[]
   retrievedCount?: number
 }
 
@@ -88,12 +90,21 @@ function renderInline(text: string): React.ReactNode {
   return parts.length > 0 ? parts : text
 }
 
-export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec }) => {
+export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec, plans = [] }) => {
   const [copied, setCopied] = useState(false)
   const [viewMode, setViewMode] = useState<'rendered' | 'raw' | 'json'>('rendered')
+  const [selectedPlanIdx, setSelectedPlanIdx] = useState<number>(0)
 
-  const cleanedText = cleanMarkdown(markdown)
-  const jsonText = executionSpec ? JSON.stringify(executionSpec, null, 2) : ''
+  useEffect(() => {
+    setSelectedPlanIdx(0)
+  }, [plans, markdown])
+
+  const activePlan = plans.length > 0 ? plans[Math.min(selectedPlanIdx, plans.length - 1)] : null
+  const activeMarkdown = activePlan ? activePlan.plan_markdown : markdown
+  const activeSpec = activePlan ? activePlan.execution_spec : executionSpec
+
+  const cleanedText = cleanMarkdown(activeMarkdown)
+  const jsonText = activeSpec ? JSON.stringify(activeSpec, null, 2) : ''
 
   const handleCopy = () => {
     const targetText = viewMode === 'json' ? jsonText : cleanedText
@@ -106,12 +117,13 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec 
   const handleDownload = () => {
     if (!cleanedText) return
     const dateSuffix = new Date().toISOString().slice(0, 10)
+    const unitPrefix = activePlan ? `${activePlan.unit_id.toLowerCase()}-` : ''
     if (viewMode === 'json' && jsonText) {
       const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `engineering-plan-${dateSuffix}.json`
+      a.download = `${unitPrefix}engineering-plan-${dateSuffix}.json`
       a.click()
       URL.revokeObjectURL(url)
       return
@@ -120,7 +132,7 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec 
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `engineering-plan-${dateSuffix}.md`
+    a.download = `${unitPrefix}engineering-plan-${dateSuffix}.md`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -354,7 +366,7 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec 
               <Code className="w-3 h-3" />
               <span>Raw MD</span>
             </button>
-            {executionSpec && (
+            {activeSpec && (
               <button
                 type="button"
                 onClick={() => setViewMode('json')}
@@ -402,6 +414,58 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec 
           </button>
         </div>
       </div>
+
+      {/* Daftar Plan (Multi-Plan List per BPMN Change Unit) */}
+      {plans.length > 0 && (
+        <div className="px-5 py-2.5 border-b border-border/60 bg-surface-subtle/30 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
+              <ListChecks className="w-3.5 h-3.5 text-accent" />
+              <span>Generated Plans ({plans.length})</span>
+            </span>
+            {activePlan && (
+              <span className="text-[11px] font-mono text-slate-400">
+                {activePlan.retrieved_chunks_count} evidence chunks
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {plans.map((item, idx) => {
+              const isSelected = idx === selectedPlanIdx
+              const status = item.execution_spec?.plan_status || 'DRAFT'
+              const isReady = status === 'READY'
+              return (
+                <button
+                  key={item.unit_id}
+                  type="button"
+                  onClick={() => setSelectedPlanIdx(idx)}
+                  className={`px-3 py-1.5 rounded-lg border text-left transition-all flex items-center gap-2 text-xs ${
+                    isSelected
+                      ? 'bg-surface-elevated border-accent/80 text-slate-100 shadow-sm'
+                      : 'bg-surface/60 border-border/60 text-slate-300 hover:bg-surface-elevated/60 hover:border-border'
+                  }`}
+                >
+                  <span className="font-mono text-[11px] font-semibold text-accent">
+                    {item.unit_id}
+                  </span>
+                  <span className="font-medium truncate max-w-[220px]" title={item.title}>
+                    {item.title}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold ${
+                      isReady
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {status}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="p-6 md:p-8 flex-1 overflow-y-auto">

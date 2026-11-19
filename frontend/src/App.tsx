@@ -8,11 +8,13 @@ import {
   fetchLLMInfo,
   fetchRAGStatus,
   triggerRAGIndex,
+  fetchRepoBPMNFiles,
+  fetchRepoBPMNFileContent,
   fetchSampleById,
   computeBPMNDiff,
   generateEngineeringPlan,
 } from './services/api'
-import type { BPMNDelta, LLMInfo, RAGStatus } from './types'
+import type { BPMNDelta, LLMInfo, RAGStatus, RepoBPMNFile, PlanItem } from './types'
 import { Workflow, CheckCircle, AlertCircle, Info, X } from 'lucide-react'
 
 interface Toast {
@@ -24,6 +26,9 @@ interface Toast {
 export function App() {
   const [llmInfo, setLlmInfo] = useState<LLMInfo | null>(null)
   const [ragStatus, setRagStatus] = useState<RAGStatus | null>(null)
+  const [repoPath, setRepoPath] = useState<string>('simple-cuti')
+  const [repoBpmnFiles, setRepoBpmnFiles] = useState<RepoBPMNFile[]>([])
+  const [selectedBpmnPath, setSelectedBpmnPath] = useState<string>('')
 
   const [oldXml, setOldXml] = useState<string>('')
   const [newXml, setNewXml] = useState<string>('')
@@ -31,6 +36,7 @@ export function App() {
 
   const [planMarkdown, setPlanMarkdown] = useState<string>('')
   const [executionSpec, setExecutionSpec] = useState<Record<string, any> | null>(null)
+  const [plans, setPlans] = useState<PlanItem[]>([])
   const [retrievedCount, setRetrievedCount] = useState<number>(0)
 
   const [isDiffLoading, setIsDiffLoading] = useState<boolean>(false)
@@ -53,14 +59,41 @@ export function App() {
 
   useEffect(() => {
     fetchLLMInfo().then(setLlmInfo).catch(console.error)
-    fetchRAGStatus().then(setRagStatus).catch(console.error)
+    fetchRAGStatus()
+      .then((status) => {
+        setRagStatus(status)
+        if (status.repo_path) {
+          setRepoPath(status.repo_path)
+          fetchRepoBPMNFiles(status.repo_path)
+            .then((res) => setRepoBpmnFiles(res.files || []))
+            .catch(() => {})
+        }
+      })
+      .catch(console.error)
   }, [])
+
+  const handleSelectRepoBpmn = async (relativePath: string) => {
+    setSelectedBpmnPath(relativePath)
+    try {
+      const data = await fetchRepoBPMNFileContent(relativePath, repoPath)
+      setOldXml(data.xml_content)
+      setNewXml(data.xml_content)
+      setDelta(null)
+      addToast(
+        'success',
+        `Loaded baseline BPMN "${data.process_name || data.relative_path}" into editor. Edit Target BPMN to compute changes.`
+      )
+    } catch (err: any) {
+      addToast('error', 'Failed to load BPMN file: ' + (err.message || String(err)))
+    }
+  }
 
   const handleLoadSample = async (sampleId: string = 'p2p') => {
     try {
       const data = await fetchSampleById(sampleId)
       setOldXml(data.old_xml)
       setNewXml(data.new_xml)
+      setSelectedBpmnPath('')
 
       const diffResult = await computeBPMNDiff(data.old_xml, data.new_xml)
       setDelta(diffResult)
@@ -73,9 +106,18 @@ export function App() {
   const handleSyncRAG = async () => {
     setIsRAGLoading(true)
     try {
-      const status = await triggerRAGIndex()
+      const status = await triggerRAGIndex(repoPath.trim() || undefined)
       setRagStatus(status)
-      addToast('success', `Indexed ${status.total_chunks} code & documentation chunks from Simple-ERP.`)
+      if (status.repo_path) {
+        setRepoPath(status.repo_path)
+      }
+      const bpmnRes = await fetchRepoBPMNFiles(status.repo_path || repoPath.trim() || undefined)
+      setRepoBpmnFiles(bpmnRes.files || [])
+      setSelectedBpmnPath('')
+      addToast(
+        'success',
+        `Indexed ${status.total_chunks} chunks from ${status.repo_name || 'repository'} and found ${bpmnRes.total} BPMN file(s).`
+      )
     } catch (err: any) {
       addToast('error', 'RAG indexing error: ' + (err.message || String(err)))
     } finally {
@@ -114,11 +156,16 @@ export function App() {
         setDelta(diffResult)
       }
 
-      const res = await generateEngineeringPlan(oldXml, newXml)
+      const res = await generateEngineeringPlan(oldXml, newXml, undefined, repoPath.trim() || undefined)
       setPlanMarkdown(res.plan_markdown)
       setExecutionSpec(res.execution_spec || null)
+      setPlans(res.plans || [])
       setRetrievedCount(res.retrieved_chunks_count)
-      addToast('success', `Synthesized architecture plan referencing ${res.retrieved_chunks_count} codebase chunks.`)
+      const count = res.total_plans || (res.plans ? res.plans.length : 1)
+      addToast(
+        'success',
+        `Synthesized ${count} plan(s) for ${res.target_repo_name || 'target repo'} referencing ${res.retrieved_chunks_count} codebase chunks.`
+      )
     } catch (err: any) {
       addToast('error', 'Plan generation failed: ' + (err.message || String(err)))
     } finally {
@@ -131,6 +178,11 @@ export function App() {
       <Header llmInfo={llmInfo} ragStatus={ragStatus} />
 
       <Toolbar
+        repoPath={repoPath}
+        setRepoPath={setRepoPath}
+        repoBpmnFiles={repoBpmnFiles}
+        selectedBpmnPath={selectedBpmnPath}
+        onSelectRepoBpmn={handleSelectRepoBpmn}
         onLoadSample={handleLoadSample}
         onSyncRAG={handleSyncRAG}
         onAnalyzeDiff={handleAnalyzeDiff}
@@ -168,7 +220,12 @@ export function App() {
 
         {/* Right Plan Workspace Panel */}
         <section className="rounded-xl border border-border/80 overflow-hidden flex flex-col bg-surface shadow-panel">
-          <PlanViewer markdown={planMarkdown} executionSpec={executionSpec} retrievedCount={retrievedCount} />
+          <PlanViewer
+            markdown={planMarkdown}
+            executionSpec={executionSpec}
+            plans={plans}
+            retrievedCount={retrievedCount}
+          />
         </section>
       </main>
 

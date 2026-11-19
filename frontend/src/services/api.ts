@@ -1,4 +1,12 @@
-import type { BPMNDelta, LLMInfo, RAGStatus, PlanResponse, SampleP2P } from '../types'
+import type {
+  BPMNDelta,
+  LLMInfo,
+  RAGStatus,
+  PlanResponse,
+  SampleP2P,
+  RepoBPMNListResponse,
+  RepoBPMNFileContent,
+} from '../types'
 
 const BASE_URL = '/api/v1'
 
@@ -14,9 +22,40 @@ export async function fetchRAGStatus(): Promise<RAGStatus> {
   return res.json()
 }
 
-export async function triggerRAGIndex(): Promise<RAGStatus> {
-  const res = await fetch(`${BASE_URL}/rag/index`, { method: 'POST' })
-  if (!res.ok) throw new Error('Failed to index codebase')
+export async function triggerRAGIndex(repoPath?: string): Promise<RAGStatus> {
+  const res = await fetch(`${BASE_URL}/rag/index`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(repoPath ? { repo_path: repoPath } : {}),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || 'Failed to index codebase')
+  }
+  return res.json()
+}
+
+export async function fetchRepoBPMNFiles(repoPath?: string): Promise<RepoBPMNListResponse> {
+  const query = repoPath ? `?repo_path=${encodeURIComponent(repoPath)}` : ''
+  const res = await fetch(`${BASE_URL}/rag/bpmn-files${query}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || 'Failed to scan BPMN files in repository')
+  }
+  return res.json()
+}
+
+export async function fetchRepoBPMNFileContent(
+  relativePath: string,
+  repoPath?: string
+): Promise<RepoBPMNFileContent> {
+  const params = new URLSearchParams({ path: relativePath })
+  if (repoPath) params.set('repo_path', repoPath)
+  const res = await fetch(`${BASE_URL}/rag/bpmn-file?${params.toString()}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || 'Failed to read BPMN file')
+  }
   return res.json()
 }
 
@@ -42,7 +81,8 @@ export async function computeBPMNDiff(oldXml: string, newXml: string): Promise<B
 export async function generateEngineeringPlan(
   oldXml: string,
   newXml: string,
-  customInstructions?: string
+  customInstructions?: string,
+  targetRepoPath?: string
 ): Promise<PlanResponse> {
   const res = await fetch(`${BASE_URL}/plan/generate`, {
     method: 'POST',
@@ -51,6 +91,7 @@ export async function generateEngineeringPlan(
       old_bpmn_xml: oldXml,
       new_bpmn_xml: newXml,
       custom_instructions: customInstructions,
+      target_repo_path: targetRepoPath || undefined,
     }),
   })
   if (!res.ok) {
