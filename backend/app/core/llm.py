@@ -158,6 +158,28 @@ class LLMFactory:
                     "Install via `pip install langchain-openai`."
                 ) from e
 
+        elif active_provider in ("nvidia", "nvidia_nim"):
+            api_key = settings.NVIDIA_API_KEY
+            if not api_key:
+                raise ValueError(
+                    "NVIDIA_API_KEY is not set. Please set it in your environment or .env file."
+                )
+            try:
+                from langchain_openai import ChatOpenAI
+
+                return ChatOpenAI(
+                    model=active_model,
+                    api_key=api_key,
+                    base_url=settings.NVIDIA_BASE_URL,
+                    temperature=active_temperature,
+                    max_tokens=active_max_tokens or 16384,
+                )
+            except ImportError as e:
+                raise ImportError(
+                    "langchain-openai is required for NVIDIA NIM provider. "
+                    "Install via `pip install langchain-openai`."
+                ) from e
+
         elif active_provider == "ollama":
             try:
                 from langchain_ollama import ChatOllama
@@ -194,7 +216,7 @@ class LLMFactory:
 
         else:
             raise ValueError(
-                f"Unsupported LLM provider '{active_provider}'. Supported: 'google', 'openai', 'groq', 'openrouter', 'ollama'."
+                f"Unsupported LLM provider '{active_provider}'. Supported: 'nvidia', 'google', 'openai', 'groq', 'openrouter', 'ollama'."
             )
 
 

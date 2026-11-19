@@ -48,8 +48,13 @@ def build_planner_prompt(
     custom_instructions: Optional[str] = None,
     codebase_metadata: Optional[Dict[str, Any]] = None,
     target_repo_name: str = "Target ERP Repository",
+    plan_scope_note: Optional[str] = None,
 ) -> str:
     delta_json = json.dumps(delta_spec, indent=2)
+
+    scope_section = ""
+    if plan_scope_note:
+        scope_section = f"\n> **FOCUSED PLAN SCOPE:** {plan_scope_note}\n"
 
     meta_section = ""
     if codebase_metadata:
@@ -59,7 +64,7 @@ def build_planner_prompt(
         meta_section = "\n## 1.3 Verified Codebase Metadata & Inventory\n" + "\n".join(meta_lines) + "\n"
 
     prompt = f"""# Section 1: Verified Inputs & Evidence Context
-
+{scope_section}
 ## 1.1 BPMN 2.0 Process Models
 - **Baseline BPMN XML (`old_bpmn_xml`):**
 ```xml

@@ -5,6 +5,7 @@ from app.services.rag.vectorstore import rag_store, RAGVectorStore
 
 
 class BPMNContextRetriever:
+    # Optional fallback prefix hints for legacy ERP diagrams
     DOMAIN_PREFIX_MAP = {
         "PUR": "purchasing",
         "SAL": "sales",
@@ -14,50 +15,94 @@ class BPMNContextRetriever:
         "MDM": "masterdata",
         "RPT": "reporting",
         "AUD": "audit",
+        "LV": "leave",
+        "CUTI": "leave",
     }
 
     def __init__(self, store: Optional[RAGVectorStore] = None):
         self.store = store or rag_store
 
+    def _infer_primary_domain(self, bpmn_ids: List[str], search_terms: List[str]) -> Optional[str]:
+        available_domains = set(self.store.domain_index.keys()) - {"general"}
+        if not available_domains:
+            return None
+
+        # 1. Check direct match of BPMN IDs in indexed chunks
+        domain_votes: dict = {}
+        for bid in bpmn_ids:
+            for cid in self.store.bpmn_index.get(bid, set()):
+                dom = self.store.chunks[cid].domain
+                if dom in available_domains:
+                    domain_votes[dom] = domain_votes.get(dom, 0) + 3
+
+        # 2. Check prefix hints only if that domain actually exists in the indexed repo
+        for bid in bpmn_ids:
+            prefix = bid.split("-")[0].upper()
+            hinted = self.DOMAIN_PREFIX_MAP.get(prefix)
+            if hinted and hinted in available_domains:
+                domain_votes[hinted] = domain_votes.get(hinted, 0) + 2
+
+        # 3. Match search terms directly against discovered repo domain names
+        combined = " ".join(search_terms).lower()
+        for dom in available_domains:
+            if dom in combined:
+                domain_votes[dom] = domain_votes.get(dom, 0) + 2
+
+        if domain_votes:
+            return max(domain_votes.items(), key=lambda x: x[1])[0]
+        return None
+
     def retrieve_for_delta(self, delta: BPMNDelta, top_k_per_layer: int = 8) -> RetrievedContextResponse:
         bpmn_ids: List[str] = []
         search_terms: List[str] = []
-        inferred_domains: List[str] = []
 
-        for node in delta.added_nodes:
+        for node in delta.added_nodes + delta.removed_nodes:
             bpmn_ids.append(node.id)
-            search_terms.append(node.name)
+            if node.name:
+                search_terms.append(node.name)
             if node.lane:
                 search_terms.append(node.lane)
+            for ann in getattr(node, "annotations", []) or []:
+                search_terms.append(ann)
+            called = (node.attributes or {}).get("calledElement")
+            if called:
+                bpmn_ids.append(called)
+                search_terms.append(called)
 
         for mod in delta.modified_nodes:
             bpmn_ids.append(mod.id)
-            search_terms.append(mod.name)
+            if mod.name:
+                search_terms.append(mod.name)
+            if mod.new_node.lane:
+                search_terms.append(mod.new_node.lane)
+            for ann in getattr(mod.new_node, "annotations", []) or []:
+                search_terms.append(ann)
+            called = (mod.new_node.attributes or {}).get("calledElement")
+            if called:
+                bpmn_ids.append(called)
+                search_terms.append(called)
 
-        for node in delta.removed_nodes:
-            bpmn_ids.append(node.id)
-            search_terms.append(node.name)
-
-        for fl in delta.added_flows:
+        for fl in delta.added_flows + delta.removed_flows:
             if fl.source_ref:
                 bpmn_ids.append(fl.source_ref)
             if fl.target_ref:
                 bpmn_ids.append(fl.target_ref)
+            if fl.name:
+                search_terms.append(fl.name)
             if fl.condition:
                 search_terms.append(fl.condition)
 
-        for bid in bpmn_ids:
-            prefix = bid.split("-")[0]
-            if prefix in self.DOMAIN_PREFIX_MAP:
-                dom = self.DOMAIN_PREFIX_MAP[prefix]
-                if dom not in inferred_domains:
-                    inferred_domains.append(dom)
+        for fm in delta.modified_flows:
+            if fm.name:
+                search_terms.append(fm.name)
+            if fm.new_flow.condition:
+                search_terms.append(fm.new_flow.condition)
 
-        primary_domain = inferred_domains[0] if inferred_domains else None
-        query_str = " ".join(search_terms + inferred_domains)
+        primary_domain = self._infer_primary_domain(bpmn_ids, search_terms)
+        query_str = " ".join(search_terms + ([primary_domain] if primary_domain else []))
 
         backend_chunks = self.store.search(
-            query=query_str + " domain service store handler migration table status transition",
+            query=query_str + " domain service store handler controller model migration table status transition",
             bpmn_ids=bpmn_ids,
             layer="backend",
             domain=primary_domain,
@@ -65,7 +110,7 @@ class BPMNContextRetriever:
         )
 
         frontend_chunks = self.store.search(
-            query=query_str + " panel workspace page status action",
+            query=query_str + " component panel workspace page form status action api",
             bpmn_ids=bpmn_ids,
             layer="frontend",
             domain=primary_domain,
@@ -73,13 +118,13 @@ class BPMNContextRetriever:
         )
 
         css_chunks = self.store.search(
-            query=query_str + " status-chip button operation-form data-table data-row positive negative",
+            query=query_str + " status badge button form table",
             layer="css",
             top_k=4,
         )
 
         docs_chunks = self.store.search(
-            query=query_str + " state machine business rule api contract",
+            query=query_str + " state machine business rule api contract bpmn trace",
             bpmn_ids=bpmn_ids,
             layer="docs",
             domain=primary_domain,

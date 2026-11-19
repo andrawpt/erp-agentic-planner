@@ -12,7 +12,9 @@ logger = logging.getLogger(__name__)
 class LLMService:
     def get_info(self) -> LLMInfoResponse:
         key_configured = False
-        if settings.LLM_PROVIDER == "google":
+        if settings.LLM_PROVIDER in ("nvidia", "nvidia_nim"):
+            key_configured = bool(settings.NVIDIA_API_KEY)
+        elif settings.LLM_PROVIDER == "google":
             key_configured = bool(settings.GOOGLE_API_KEY)
         elif settings.LLM_PROVIDER == "groq":
             key_configured = bool(settings.GROQ_API_KEY)

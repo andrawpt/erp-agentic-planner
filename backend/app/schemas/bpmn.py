@@ -9,6 +9,7 @@ class BPMNNode(BaseModel):
     lane: Optional[str] = None
     incoming: List[str] = Field(default_factory=list)
     outgoing: List[str] = Field(default_factory=list)
+    annotations: List[str] = Field(default_factory=list)
     attributes: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -30,10 +31,13 @@ class BPMNMessageFlow(BaseModel):
 class BPMNModel(BaseModel):
     id: str
     name: str = ""
+    process_id: str = ""
+    process_name: str = ""
     nodes: Dict[str, BPMNNode] = Field(default_factory=dict)
     sequence_flows: Dict[str, BPMNSequenceFlow] = Field(default_factory=dict)
     message_flows: Dict[str, BPMNMessageFlow] = Field(default_factory=dict)
     lanes: Dict[str, List[str]] = Field(default_factory=dict)
+    annotations: Dict[str, str] = Field(default_factory=dict)
 
 
 class NodeModification(BaseModel):
@@ -61,6 +65,14 @@ class BPMNDelta(BaseModel):
     modified_flows: List[FlowModification] = Field(default_factory=list)
     removed_flows: List[BPMNSequenceFlow] = Field(default_factory=list)
     summary: Dict[str, int] = Field(default_factory=dict)
+
+
+class BPMNChangeUnit(BaseModel):
+    unit_id: str
+    title: str
+    change_type: str  # "ADDED" | "MODIFIED" | "REMOVED"
+    primary_node_ids: List[str] = Field(default_factory=list)
+    delta: BPMNDelta
 
 
 class BPMNDiffRequest(BaseModel):

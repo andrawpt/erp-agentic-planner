@@ -8,9 +8,15 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.core.config import settings
 from app.core.llm import LLMFactory, get_llm
-from app.schemas.plan import GeneratePlanRequest, GeneratePlanResponse
-from app.services.bpmn.diff_engine import diff_bpmn, delta_to_spec_format
+from app.schemas.plan import GeneratePlanRequest, GeneratePlanResponse, PlanItem
+from app.services.bpmn.diff_engine import (
+    diff_bpmn,
+    delta_to_spec_format,
+    split_delta_into_change_units,
+)
+from app.services.rag.indexer import CodebaseIndexer
 from app.services.rag.retriever import retriever, BPMNContextRetriever
+from app.services.rag.vectorstore import rag_store
 from app.services.planner.prompts import MASTER_SYSTEM_PROMPT, build_planner_prompt
 
 logger = logging.getLogger(__name__)
@@ -100,6 +106,25 @@ class PlannerOrchestrator:
         )
         if top_dirs:
             meta["Repository Top-Level Directories (VERIFIED)"] = ", ".join(top_dirs)
+
+        # Compact inventory of real files in target repository to prevent path hallucination
+        file_inventory: List[str] = []
+        for root, dirs, files in os.walk(target_root):
+            dirs[:] = sorted(
+                d for d in dirs
+                if d not in CodebaseIndexer.IGNORED_DIRS and not d.startswith(".")
+            )
+            for fname in sorted(files):
+                if fname.startswith("."):
+                    continue
+                rel = os.path.relpath(os.path.join(root, fname), target_root).replace("\\", "/")
+                file_inventory.append(rel)
+                if len(file_inventory) >= 80:
+                    break
+            if len(file_inventory) >= 80:
+                break
+        if file_inventory:
+            meta["Verified Repository File Paths (sample up to 80)"] = ", ".join(file_inventory)
 
         # 1. Detect Go modules
         for rel_path in ["go.mod", os.path.join("backend", "go.mod")]:
@@ -278,38 +303,39 @@ class PlannerOrchestrator:
             "self_check": self_check_items,
         }
 
+    def _resolve_active_repo_path(self, requested_path: Optional[str] = None) -> str:
+        raw = (requested_path or "").strip() or rag_store.indexed_repo_path or settings.SIMPLE_ERP_PATH
+        if not raw:
+            return ""
+        expanded = os.path.expanduser(raw)
+        if os.path.isabs(expanded) and os.path.isdir(expanded):
+            return os.path.abspath(expanded)
+        for cand in [expanded, os.path.join("..", expanded), os.path.join("..", "..", expanded)]:
+            abs_cand = os.path.abspath(cand)
+            if os.path.isdir(abs_cand):
+                return abs_cand
+        return os.path.abspath(expanded)
+
     async def generate_plan(self, request: GeneratePlanRequest) -> GeneratePlanResponse:
         logger.info("Executing BPMN Diff...")
-        delta = diff_bpmn(request.old_bpmn_xml, request.new_bpmn_xml)
-        delta_spec = delta_to_spec_format(delta)
+        full_delta = diff_bpmn(request.old_bpmn_xml, request.new_bpmn_xml)
+        full_delta_spec = delta_to_spec_format(full_delta)
 
-        logger.info("Retrieving codebase context via RAG...")
-        rag_context = self.retriever.retrieve_for_delta(delta, top_k_per_layer=8)
+        change_units = split_delta_into_change_units(full_delta)
+        if not change_units:
+            raise ValueError(
+                "No BPMN differences detected between baseline and target XML. "
+                "Please edit or upload a modified target BPMN before generating a plan."
+            )
+
+        active_repo_path = self._resolve_active_repo_path(request.target_repo_path)
+        target_repo_name = (
+            os.path.basename(active_repo_path) if active_repo_path else "Target ERP Repository"
+        )
+        codebase_metadata = self._get_codebase_metadata(repo_path=active_repo_path)
 
         old_xml_preview = self._truncate_xml_for_context(request.old_bpmn_xml)
         new_xml_preview = self._truncate_xml_for_context(request.new_bpmn_xml)
-
-        codebase_metadata = self._get_codebase_metadata()
-        target_repo_name = (
-            os.path.basename(os.path.abspath(settings.SIMPLE_ERP_PATH))
-            if settings.SIMPLE_ERP_PATH
-            else "Target ERP Repository"
-        )
-
-        user_prompt = build_planner_prompt(
-            old_bpmn_summary=old_xml_preview,
-            new_bpmn_summary=new_xml_preview,
-            delta_spec=delta_spec,
-            context=rag_context,
-            custom_instructions=request.custom_instructions,
-            codebase_metadata=codebase_metadata,
-            target_repo_name=target_repo_name,
-        )
-
-        messages = [
-            SystemMessage(content=MASTER_SYSTEM_PROMPT),
-            HumanMessage(content=user_prompt),
-        ]
 
         if request.temperature is not None or request.max_tokens is not None:
             llm = LLMFactory.create_llm(
@@ -319,37 +345,96 @@ class PlannerOrchestrator:
         else:
             llm = get_llm()
 
-        logger.info(f"Invoking LLM planner using {settings.LLM_PROVIDER}:{settings.LLM_MODEL}...")
-        response = await llm.ainvoke(messages)
+        plan_items: List[PlanItem] = []
+        total_retrieved_chunks = 0
+        last_metadata: Dict[str, Any] = {}
 
-        metadata: Dict[str, Any] = getattr(response, "response_metadata", {}) or {}
-        clean_markdown = extract_text_content(response.content)
+        for idx, unit in enumerate(change_units, 1):
+            unit_delta_spec = delta_to_spec_format(unit.delta)
+            logger.info(
+                f"[{idx}/{len(change_units)}] Retrieving RAG context for {unit.unit_id} ({unit.title})..."
+            )
+            rag_context = self.retriever.retrieve_for_delta(unit.delta, top_k_per_layer=8)
+            total_retrieved_chunks += rag_context.total_retrieved
 
-        # Fallback: If content was empty due to reasoning tokens or streaming
-        if not clean_markdown.strip():
-            additional_kwargs = getattr(response, "additional_kwargs", {}) or {}
-            reasoning = additional_kwargs.get("reasoning_content") or additional_kwargs.get("reasoning")
-            if reasoning and isinstance(reasoning, str):
-                logger.warning("Main content was empty; falling back to reasoning_content.")
-                clean_markdown = reasoning.strip()
+            plan_scope_note = None
+            if len(change_units) > 1:
+                plan_scope_note = (
+                    f"This is Plan {idx} of {len(change_units)} (`{unit.unit_id}` — {unit.title}). "
+                    f"Focus EXCLUSIVELY on this single BPMN change unit (primary nodes: {', '.join(unit.primary_node_ids)}). "
+                    f"Do NOT implement or mix changes from other separate BPMN change units."
+                )
 
-        if not clean_markdown.strip():
-            finish_reason = metadata.get("finish_reason") or "unknown"
-            raise RuntimeError(
-                f"LLM ({settings.LLM_PROVIDER}:{settings.LLM_MODEL}) produced 0 characters of output (finish_reason: '{finish_reason}'). "
-                f"If using a reasoning model, increase LLM_MAX_TOKENS or set OPENROUTER_REASONING_MAX_TOKENS."
+            user_prompt = build_planner_prompt(
+                old_bpmn_summary=old_xml_preview,
+                new_bpmn_summary=new_xml_preview,
+                delta_spec=unit_delta_spec,
+                context=rag_context,
+                custom_instructions=request.custom_instructions,
+                codebase_metadata=codebase_metadata,
+                target_repo_name=target_repo_name,
+                plan_scope_note=plan_scope_note,
             )
 
-        execution_spec = self._build_execution_spec(clean_markdown, delta_spec, rag_context)
+            messages = [
+                SystemMessage(content=MASTER_SYSTEM_PROMPT),
+                HumanMessage(content=user_prompt),
+            ]
+
+            logger.info(
+                f"[{idx}/{len(change_units)}] Invoking LLM ({settings.LLM_PROVIDER}:{settings.LLM_MODEL}) for {unit.unit_id}..."
+            )
+            response = await llm.ainvoke(messages)
+
+            metadata: Dict[str, Any] = getattr(response, "response_metadata", {}) or {}
+            last_metadata = metadata
+            clean_markdown = extract_text_content(response.content)
+
+            # Fallback: If content was empty due to reasoning tokens or streaming
+            if not clean_markdown.strip():
+                additional_kwargs = getattr(response, "additional_kwargs", {}) or {}
+                reasoning = additional_kwargs.get("reasoning_content") or additional_kwargs.get("reasoning")
+                if reasoning and isinstance(reasoning, str):
+                    logger.warning("Main content was empty; falling back to reasoning_content.")
+                    clean_markdown = reasoning.strip()
+
+            if not clean_markdown.strip():
+                finish_reason = metadata.get("finish_reason") or "unknown"
+                raise RuntimeError(
+                    f"LLM ({settings.LLM_PROVIDER}:{settings.LLM_MODEL}) produced 0 characters of output for {unit.unit_id} "
+                    f"(finish_reason: '{finish_reason}')."
+                )
+
+            execution_spec = self._build_execution_spec(clean_markdown, unit_delta_spec, rag_context)
+            execution_spec["unit_id"] = unit.unit_id
+            execution_spec["unit_title"] = unit.title
+
+            plan_items.append(
+                PlanItem(
+                    unit_id=unit.unit_id,
+                    title=unit.title,
+                    change_type=unit.change_type,
+                    primary_node_ids=unit.primary_node_ids,
+                    plan_markdown=clean_markdown,
+                    execution_spec=execution_spec,
+                    delta_summary=unit_delta_spec.get("summary", {}),
+                    retrieved_chunks_count=rag_context.total_retrieved,
+                )
+            )
+
+        first_plan = plan_items[0]
 
         return GeneratePlanResponse(
-            plan_markdown=clean_markdown,
-            execution_spec=execution_spec,
-            delta_summary=delta_spec.get("summary", {}),
-            retrieved_chunks_count=rag_context.total_retrieved,
+            plan_markdown=first_plan.plan_markdown,
+            execution_spec=first_plan.execution_spec,
+            plans=plan_items,
+            total_plans=len(plan_items),
+            target_repo_name=target_repo_name,
+            delta_summary=full_delta_spec.get("summary", {}),
+            retrieved_chunks_count=total_retrieved_chunks,
             provider=settings.LLM_PROVIDER,
             model=settings.LLM_MODEL,
-            metadata=metadata,
+            metadata=last_metadata,
         )
 
 

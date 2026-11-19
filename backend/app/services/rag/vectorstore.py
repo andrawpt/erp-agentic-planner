@@ -21,6 +21,7 @@ class RAGVectorStore:
         self.corpus_term_doc_count: Dict[str, int] = {}
         self.avg_doc_len: float = 0.0
         self.last_indexed_at: Optional[str] = None
+        self.indexed_repo_path: Optional[str] = None
 
         if os.path.isfile(self.index_file):
             self.load()
@@ -30,7 +31,12 @@ class RAGVectorStore:
         tokens = [t.strip() for t in cleaned.split() if len(t.strip()) > 1]
         return tokens
 
-    def add_chunks(self, chunks: List[DocumentChunk]):
+    def add_chunks(
+        self,
+        chunks: List[DocumentChunk],
+        repo_path: Optional[str] = None,
+        persist: bool = True,
+    ):
         self.chunks.clear()
         self.bpmn_index.clear()
         self.layer_index.clear()
@@ -38,6 +44,8 @@ class RAGVectorStore:
         self.doc_term_freqs.clear()
         self.doc_lengths.clear()
         self.corpus_term_doc_count.clear()
+        if repo_path is not None:
+            self.indexed_repo_path = os.path.abspath(repo_path)
 
         total_tokens = 0
         for chunk in chunks:
@@ -63,8 +71,9 @@ class RAGVectorStore:
                 self.corpus_term_doc_count[t] = self.corpus_term_doc_count.get(t, 0) + 1
 
         self.avg_doc_len = (total_tokens / len(chunks)) if chunks else 0.0
-        self.last_indexed_at = datetime.utcnow().isoformat() + "Z"
-        self.save()
+        if persist:
+            self.last_indexed_at = datetime.utcnow().isoformat() + "Z"
+            self.save()
 
     def search(
         self,
@@ -139,18 +148,27 @@ class RAGVectorStore:
         for d, ids in self.domain_index.items():
             by_domain[d] = len(ids)
 
+        repo_name = (
+            os.path.basename(self.indexed_repo_path)
+            if self.indexed_repo_path
+            else None
+        )
+
         return IndexStatusResponse(
             is_indexed=len(self.chunks) > 0,
             total_chunks=len(self.chunks),
             by_layer=by_layer,
             by_domain=by_domain,
             last_indexed_at=self.last_indexed_at,
+            repo_path=self.indexed_repo_path,
+            repo_name=repo_name,
         )
 
     def save(self):
         os.makedirs(self.storage_dir, exist_ok=True)
         data = {
             "last_indexed_at": self.last_indexed_at,
+            "indexed_repo_path": self.indexed_repo_path,
             "avg_doc_len": self.avg_doc_len,
             "chunks": [c.model_dump() for c in self.chunks.values()],
         }
@@ -163,7 +181,8 @@ class RAGVectorStore:
                 data = json.load(f)
             chunks = [DocumentChunk(**c) for c in data.get("chunks", [])]
             self.last_indexed_at = data.get("last_indexed_at")
-            self.add_chunks(chunks)
+            self.indexed_repo_path = data.get("indexed_repo_path")
+            self.add_chunks(chunks, repo_path=self.indexed_repo_path, persist=False)
         except Exception:
             pass
 

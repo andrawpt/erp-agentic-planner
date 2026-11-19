@@ -20,6 +20,21 @@ class IndexStatusResponse(BaseModel):
     by_layer: Dict[str, int] = Field(default_factory=dict)
     by_domain: Dict[str, int] = Field(default_factory=dict)
     last_indexed_at: Optional[str] = None
+    repo_path: Optional[str] = None
+    repo_name: Optional[str] = None
+
+
+class IndexRepoRequest(BaseModel):
+    repo_path: Optional[str] = None
+
+
+class RepoBPMNFile(BaseModel):
+    relative_path: str
+    filename: str
+    level: str = ""
+    process_id: str = ""
+    process_name: str = ""
+    called_elements: List[str] = Field(default_factory=list)
 
 
 class SearchRequest(BaseModel):
