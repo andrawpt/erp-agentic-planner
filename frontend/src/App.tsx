@@ -5,16 +5,14 @@ import { BPMNEditorPanel } from './components/BPMNEditorPanel'
 import { SemanticDeltaViewer } from './components/SemanticDeltaViewer'
 import { PlanViewer } from './components/PlanViewer'
 import {
-  fetchLLMInfo,
   fetchRAGStatus,
   triggerRAGIndex,
   fetchRepoBPMNFiles,
   fetchRepoBPMNFileContent,
-  fetchSampleById,
   computeBPMNDiff,
   generateEngineeringPlan,
 } from './services/api'
-import type { BPMNDelta, LLMInfo, RAGStatus, RepoBPMNFile, PlanItem } from './types'
+import type { BPMNDelta, RepoBPMNFile, PlanItem, PlanningMode } from './types'
 import { Workflow, CheckCircle, AlertCircle, Info, X } from 'lucide-react'
 
 interface Toast {
@@ -24,11 +22,16 @@ interface Toast {
 }
 
 export function App() {
-  const [llmInfo, setLlmInfo] = useState<LLMInfo | null>(null)
-  const [ragStatus, setRagStatus] = useState<RAGStatus | null>(null)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved = localStorage.getItem('erp-planner-theme')
+    return saved === 'light' ? 'light' : 'dark'
+  })
   const [repoPath, setRepoPath] = useState<string>('simple-cuti')
   const [repoBpmnFiles, setRepoBpmnFiles] = useState<RepoBPMNFile[]>([])
-  const [selectedBpmnPath, setSelectedBpmnPath] = useState<string>('')
+  const [selectedOldBpmnPath, setSelectedOldBpmnPath] = useState<string>('')
+  const [selectedNewBpmnPath, setSelectedNewBpmnPath] = useState<string>('')
+  const [activeBpmnTab, setActiveBpmnTab] = useState<'old' | 'new'>('old')
+  const [planningMode, setPlanningMode] = useState<PlanningMode>('single_rag')
 
   const [oldXml, setOldXml] = useState<string>('')
   const [newXml, setNewXml] = useState<string>('')
@@ -58,10 +61,19 @@ export function App() {
   }
 
   useEffect(() => {
-    fetchLLMInfo().then(setLlmInfo).catch(console.error)
+    const root = document.documentElement
+    root.classList.toggle('light', theme === 'light')
+    root.classList.toggle('dark', theme === 'dark')
+    localStorage.setItem('erp-planner-theme', theme)
+  }, [theme])
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  }
+
+  useEffect(() => {
     fetchRAGStatus()
       .then((status) => {
-        setRagStatus(status)
         if (status.repo_path) {
           setRepoPath(status.repo_path)
           fetchRepoBPMNFiles(status.repo_path)
@@ -73,33 +85,27 @@ export function App() {
   }, [])
 
   const handleSelectRepoBpmn = async (relativePath: string) => {
-    setSelectedBpmnPath(relativePath)
+    const targetIsNew = activeBpmnTab === 'new'
+    if (targetIsNew) {
+      setSelectedNewBpmnPath(relativePath)
+    } else {
+      setSelectedOldBpmnPath(relativePath)
+    }
+
     try {
       const data = await fetchRepoBPMNFileContent(relativePath, repoPath)
-      setOldXml(data.xml_content)
-      setNewXml(data.xml_content)
+      if (targetIsNew) {
+        setNewXml(data.xml_content)
+      } else {
+        setOldXml(data.xml_content)
+      }
       setDelta(null)
       addToast(
         'success',
-        `Loaded baseline BPMN "${data.process_name || data.relative_path}" into editor. Edit Target BPMN to compute changes.`
+        `Loaded ${targetIsNew ? 'New' : 'Base'} BPMN: ${data.process_name || data.relative_path}`
       )
     } catch (err: any) {
       addToast('error', 'Failed to load BPMN file: ' + (err.message || String(err)))
-    }
-  }
-
-  const handleLoadSample = async (sampleId: string = 'p2p') => {
-    try {
-      const data = await fetchSampleById(sampleId)
-      setOldXml(data.old_xml)
-      setNewXml(data.new_xml)
-      setSelectedBpmnPath('')
-
-      const diffResult = await computeBPMNDiff(data.old_xml, data.new_xml)
-      setDelta(diffResult)
-      addToast('success', `Loaded sample ${sampleId.toUpperCase()} with ${diffResult.summary.total_changes} semantic changes.`)
-    } catch (err: any) {
-      addToast('error', 'Failed to load sample: ' + (err.message || String(err)))
     }
   }
 
@@ -107,13 +113,13 @@ export function App() {
     setIsRAGLoading(true)
     try {
       const status = await triggerRAGIndex(repoPath.trim() || undefined)
-      setRagStatus(status)
       if (status.repo_path) {
         setRepoPath(status.repo_path)
       }
       const bpmnRes = await fetchRepoBPMNFiles(status.repo_path || repoPath.trim() || undefined)
       setRepoBpmnFiles(bpmnRes.files || [])
-      setSelectedBpmnPath('')
+      setSelectedOldBpmnPath('')
+      setSelectedNewBpmnPath('')
       addToast(
         'success',
         `Indexed ${status.total_chunks} chunks from ${status.repo_name || 'repository'} and found ${bpmnRes.total} BPMN file(s).`
@@ -127,7 +133,7 @@ export function App() {
 
   const handleAnalyzeDiff = async () => {
     if (!oldXml.trim() || !newXml.trim()) {
-      addToast('info', 'Please provide or upload both baseline and evolved BPMN XML.')
+      addToast('info', 'Please provide or upload both Base BPMN and New BPMN XML.')
       return
     }
 
@@ -145,7 +151,7 @@ export function App() {
 
   const handleGeneratePlan = async () => {
     if (!oldXml.trim() || !newXml.trim()) {
-      addToast('info', 'Please provide both baseline and evolved BPMN XML to generate a plan.')
+      addToast('info', 'Please provide both Base BPMN and New BPMN XML to generate a plan.')
       return
     }
 
@@ -156,15 +162,22 @@ export function App() {
         setDelta(diffResult)
       }
 
-      const res = await generateEngineeringPlan(oldXml, newXml, undefined, repoPath.trim() || undefined)
+      const res = await generateEngineeringPlan(
+        oldXml,
+        newXml,
+        undefined,
+        repoPath.trim() || undefined,
+        planningMode
+      )
       setPlanMarkdown(res.plan_markdown)
       setExecutionSpec(res.execution_spec || null)
       setPlans(res.plans || [])
       setRetrievedCount(res.retrieved_chunks_count)
       const count = res.total_plans || (res.plans ? res.plans.length : 1)
+      const sec = res.latency_ms ? ` in ${(res.latency_ms / 1000).toFixed(1)}s` : ''
       addToast(
         'success',
-        `Synthesized ${count} plan(s) for ${res.target_repo_name || 'target repo'} referencing ${res.retrieved_chunks_count} codebase chunks.`
+        `[${res.mode || planningMode}] Synthesized ${count} plan(s)${sec} (${res.llm_calls || 1} LLM call(s), ${res.retrieved_chunks_count} chunks).`
       )
     } catch (err: any) {
       addToast('error', 'Plan generation failed: ' + (err.message || String(err)))
@@ -175,15 +188,17 @@ export function App() {
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-bg text-slate-100">
-      <Header llmInfo={llmInfo} ragStatus={ragStatus} />
+      <Header theme={theme} onToggleTheme={handleToggleTheme} />
 
       <Toolbar
         repoPath={repoPath}
         setRepoPath={setRepoPath}
         repoBpmnFiles={repoBpmnFiles}
-        selectedBpmnPath={selectedBpmnPath}
+        selectedBpmnPath={activeBpmnTab === 'new' ? selectedNewBpmnPath : selectedOldBpmnPath}
+        activeBpmnTab={activeBpmnTab}
         onSelectRepoBpmn={handleSelectRepoBpmn}
-        onLoadSample={handleLoadSample}
+        planningMode={planningMode}
+        setPlanningMode={setPlanningMode}
         onSyncRAG={handleSyncRAG}
         onAnalyzeDiff={handleAnalyzeDiff}
         onGeneratePlan={handleGeneratePlan}
@@ -203,9 +218,6 @@ export function App() {
                 Process Workflow &amp; Semantic Delta
               </span>
             </div>
-            <span className="text-[11px] font-mono text-slate-400">
-              Delta Engine
-            </span>
           </div>
 
           <BPMNEditorPanel
@@ -213,6 +225,8 @@ export function App() {
             newXml={newXml}
             setOldXml={setOldXml}
             setNewXml={setNewXml}
+            activeTab={activeBpmnTab}
+            setActiveTab={setActiveBpmnTab}
           />
 
           <SemanticDeltaViewer delta={delta} />

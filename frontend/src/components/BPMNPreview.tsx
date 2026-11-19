@@ -399,7 +399,7 @@ export const BPMNPreview: React.FC<BPMNPreviewProps> = ({ xml, title, compact = 
   const vbHeight = Math.max(diagram.bounds.maxY - diagram.bounds.minY, 160)
 
   const renderDiagramSurface = (heightClass: string) => (
-    <div className="flex flex-col rounded-lg border border-border/70 bg-[#0b1120] overflow-hidden">
+    <div className="bpmn-preview-shell flex flex-col rounded-lg border border-border/70 bg-[#0b1120] overflow-hidden">
       {/* Preview Toolbar */}
       <div className="px-3 py-1.5 bg-surface-subtle/80 border-b border-border/60 flex items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2 min-w-0">
@@ -457,7 +457,7 @@ export const BPMNPreview: React.FC<BPMNPreviewProps> = ({ xml, title, compact = 
 
       {/* Interactive SVG Canvas */}
       <div
-        className={`relative w-full ${heightClass} overflow-hidden select-none ${
+        className={`bpmn-preview-canvas relative w-full ${heightClass} overflow-hidden select-none ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         style={{
@@ -498,6 +498,7 @@ export const BPMNPreview: React.FC<BPMNPreviewProps> = ({ xml, title, compact = 
             {diagram.poolsAndLanes.map((lane) => (
               <g key={lane.id}>
                 <rect
+                  data-bpmn-role="lane"
                   x={lane.x}
                   y={lane.y}
                   width={lane.width}
@@ -705,6 +706,7 @@ export const BPMNPreview: React.FC<BPMNPreviewProps> = ({ xml, title, compact = 
                   className="cursor-pointer"
                 >
                   <rect
+                    data-bpmn-role="task"
                     x={node.x}
                     y={node.y}
                     width={node.width}

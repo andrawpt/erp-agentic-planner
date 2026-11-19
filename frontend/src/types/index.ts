@@ -79,15 +79,29 @@ export interface LLMInfo {
   is_api_key_configured: boolean
 }
 
+export type PlanningMode = 'single_no_rag' | 'single_rag' | 'multi_rag'
+
+export interface AgentStepTrace {
+  agent_name: string
+  step: number
+  status: string
+  duration_ms: number
+  summary: string
+}
+
 export interface PlanItem {
   unit_id: string
   title: string
   change_type: string
+  mode?: PlanningMode | string
   primary_node_ids: string[]
   plan_markdown: string
   execution_spec?: Record<string, any> | null
   delta_summary: Record<string, any>
   retrieved_chunks_count: number
+  latency_ms?: number
+  llm_calls?: number
+  agent_traces?: AgentStepTrace[]
 }
 
 export interface PlanResponse {
@@ -95,9 +109,12 @@ export interface PlanResponse {
   execution_spec?: Record<string, any> | null
   plans?: PlanItem[]
   total_plans?: number
+  mode?: PlanningMode | string
   target_repo_name?: string
   delta_summary: Record<string, any>
   retrieved_chunks_count: number
+  latency_ms?: number
+  llm_calls?: number
   provider: string
   model: string
   metadata: Record<string, any>

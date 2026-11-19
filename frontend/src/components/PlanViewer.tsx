@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Copy, Check, Download, FileText, Code, ListChecks } from 'lucide-react'
+import { Copy, Check, Download, FileText, Code, ListChecks, Clock, Cpu, ChevronDown, ChevronRight } from 'lucide-react'
 import { CodeBlock } from './CodeBlock'
 import type { PlanItem } from '../types'
 
@@ -94,6 +94,7 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec,
   const [copied, setCopied] = useState(false)
   const [viewMode, setViewMode] = useState<'rendered' | 'raw' | 'json'>('rendered')
   const [selectedPlanIdx, setSelectedPlanIdx] = useState<number>(0)
+  const [showTraces, setShowTraces] = useState<boolean>(true)
 
   useEffect(() => {
     setSelectedPlanIdx(0)
@@ -418,15 +419,30 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec,
       {/* Daftar Plan (Multi-Plan List per BPMN Change Unit) */}
       {plans.length > 0 && (
         <div className="px-5 py-2.5 border-b border-border/60 bg-surface-subtle/30 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
               <ListChecks className="w-3.5 h-3.5 text-accent" />
               <span>Generated Plans ({plans.length})</span>
             </span>
             {activePlan && (
-              <span className="text-[11px] font-mono text-slate-400">
-                {activePlan.retrieved_chunks_count} evidence chunks
-              </span>
+              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 flex-wrap">
+                {activePlan.mode && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 inline-flex items-center gap-1">
+                    <Cpu className="w-3 h-3" />
+                    {activePlan.mode}
+                  </span>
+                )}
+                {typeof activePlan.latency_ms === 'number' && activePlan.latency_ms > 0 && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {(activePlan.latency_ms / 1000).toFixed(1)}s
+                  </span>
+                )}
+                {typeof activePlan.llm_calls === 'number' && (
+                  <span>{activePlan.llm_calls} LLM call{activePlan.llm_calls > 1 ? 's' : ''}</span>
+                )}
+                <span>· {activePlan.retrieved_chunks_count} chunks</span>
+              </div>
             )}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -464,6 +480,57 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec,
               )
             })}
           </div>
+
+          {/* Agent Execution Trace (especially helpful for Multi-Agent LangGraph mode) */}
+          {activePlan?.agent_traces && activePlan.agent_traces.length > 0 && (
+            <div className="mt-1 rounded-lg border border-border/60 bg-surface/60 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowTraces((v) => !v)}
+                className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-slate-300 hover:bg-surface-elevated/40 transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {showTraces ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  <span>Agent Execution Trace ({activePlan.agent_traces.length} step{activePlan.agent_traces.length > 1 ? 's' : ''})</span>
+                </span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {showTraces ? 'Hide' : 'Show'}
+                </span>
+              </button>
+              {showTraces && (
+                <div className="px-3 pb-2.5 pt-1 flex flex-col gap-1.5 border-t border-border/50">
+                  {activePlan.agent_traces.map((tr) => (
+                    <div
+                      key={`${tr.step}-${tr.agent_name}`}
+                      className="flex items-start justify-between gap-3 text-[11px] bg-surface-subtle/50 px-2.5 py-1.5 rounded border border-border/40"
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="font-mono text-[10px] text-accent font-semibold shrink-0 mt-0.5">
+                          #{tr.step}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-200 mr-2">{tr.agent_name}</span>
+                          <span className="text-slate-400">{tr.summary}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded ${
+                            tr.status === 'REVISION_REQUESTED'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                          }`}
+                        >
+                          {tr.status}
+                        </span>
+                        <span className="text-slate-400">{(tr.duration_ms / 1000).toFixed(1)}s</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -477,7 +544,7 @@ export const PlanViewer: React.FC<PlanViewerProps> = ({ markdown, executionSpec,
             <div className="flex flex-col items-center gap-1 max-w-sm">
               <span className="text-sm font-semibold text-slate-200">No Implementation Plan Generated Yet</span>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Click &quot;Generate Engineering Plan&quot; in the toolbar above to synthesize code changes based on BPMN delta and RAG index.
+                Click &quot;Generate Plan&quot; in the toolbar above to synthesize code changes based on BPMN delta and RAG index.
               </p>
             </div>
           </div>

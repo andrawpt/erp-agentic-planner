@@ -1,37 +1,38 @@
 import React from 'react'
-import type { LLMInfo, RAGStatus } from '../types'
+import { Sun, Moon } from 'lucide-react'
 
 interface HeaderProps {
-  llmInfo?: LLMInfo | null
-  ragStatus?: RAGStatus | null
+  theme: 'dark' | 'light'
+  onToggleTheme: () => void
 }
 
-export const Header: React.FC<HeaderProps> = () => {
+export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
   return (
     <header className="px-6 py-3 flex items-center justify-between border-b border-border/80 bg-surface/80 backdrop-blur-md sticky top-0 z-40">
       {/* Brand Identity */}
-      <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-surface-elevated border border-border flex items-center justify-center text-accent shadow-panel">
-          <svg
-            className="w-4 h-4 text-accent"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="3" width="6" height="6" rx="1.5" />
-            <rect x="15" y="15" width="6" height="6" rx="1.5" />
-            <path d="M9 6h6a3 3 0 0 1 3 3v6" />
-            <path d="M9 18H6a3 3 0 0 1-3-3V9" />
-          </svg>
-        </div>
+      <h1 className="text-lg font-bold tracking-tight text-slate-100">
+        ERP Agentic Planner
+      </h1>
 
-        <span className="text-sm font-semibold tracking-tight text-slate-100">
-          ERP Agentic Planner
-        </span>
-      </div>
+      {/* Theme Switcher */}
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        className="h-8 px-3 rounded-md text-xs font-medium text-slate-200 bg-surface-subtle hover:bg-surface-elevated border border-border/70 hover:border-border transition-colors inline-flex items-center gap-1.5"
+        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+      >
+        {theme === 'dark' ? (
+          <>
+            <Sun className="w-3.5 h-3.5 text-amber-400" />
+            <span>Light</span>
+          </>
+        ) : (
+          <>
+            <Moon className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Dark</span>
+          </>
+        )}
+      </button>
     </header>
   )
 }

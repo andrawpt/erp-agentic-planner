@@ -3,6 +3,7 @@ import type {
   LLMInfo,
   RAGStatus,
   PlanResponse,
+  PlanningMode,
   SampleP2P,
   RepoBPMNListResponse,
   RepoBPMNFileContent,
@@ -82,7 +83,8 @@ export async function generateEngineeringPlan(
   oldXml: string,
   newXml: string,
   customInstructions?: string,
-  targetRepoPath?: string
+  targetRepoPath?: string,
+  mode: PlanningMode = 'single_rag'
 ): Promise<PlanResponse> {
   const res = await fetch(`${BASE_URL}/plan/generate`, {
     method: 'POST',
@@ -90,6 +92,7 @@ export async function generateEngineeringPlan(
     body: JSON.stringify({
       old_bpmn_xml: oldXml,
       new_bpmn_xml: newXml,
+      mode,
       custom_instructions: customInstructions,
       target_repo_path: targetRepoPath || undefined,
     }),

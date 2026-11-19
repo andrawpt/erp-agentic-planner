@@ -9,17 +9,17 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: '#08090d',
+        bg: 'rgb(var(--color-bg) / <alpha-value>)',
         surface: {
-          DEFAULT: '#0f1118',
-          subtle: '#141720',
-          elevated: '#1a1e2b',
-          muted: '#24293a',
+          DEFAULT: 'rgb(var(--color-surface) / <alpha-value>)',
+          subtle: 'rgb(var(--color-surface-subtle) / <alpha-value>)',
+          elevated: 'rgb(var(--color-surface-elevated) / <alpha-value>)',
+          muted: 'rgb(var(--color-surface-muted) / <alpha-value>)',
         },
         border: {
-          DEFAULT: '#1c202d',
-          subtle: '#141722',
-          hover: '#292f42',
+          DEFAULT: 'rgb(var(--color-border) / <alpha-value>)',
+          subtle: 'rgb(var(--color-border-subtle) / <alpha-value>)',
+          hover: 'rgb(var(--color-border-hover) / <alpha-value>)',
         },
         accent: {
           DEFAULT: '#3b82f6',

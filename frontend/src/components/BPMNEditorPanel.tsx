@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Upload, X, Code2, Columns, Square, Eye } from 'lucide-react'
+import { Upload, X, Code2, Eye } from 'lucide-react'
 import { BPMNPreview } from './BPMNPreview'
 
 interface BPMNEditorPanelProps {
@@ -7,6 +7,8 @@ interface BPMNEditorPanelProps {
   newXml: string
   setOldXml: (val: string) => void
   setNewXml: (val: string) => void
+  activeTab: 'old' | 'new'
+  setActiveTab: (tab: 'old' | 'new') => void
 }
 
 export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
@@ -14,8 +16,9 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
   newXml,
   setOldXml,
   setNewXml,
+  activeTab,
+  setActiveTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<'old' | 'new' | 'split'>('old')
   const [displayMode, setDisplayMode] = useState<'preview' | 'xml'>('preview')
   const oldFileInput = useRef<HTMLInputElement>(null)
   const newFileInput = useRef<HTMLInputElement>(null)
@@ -86,7 +89,7 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
         </div>
 
         {displayMode === 'preview' ? (
-          <BPMNPreview xml={value} title={label} compact={activeTab === 'split'} />
+          <BPMNPreview xml={value} title={label} />
         ) : (
           <div className="relative flex-1 rounded-lg border border-border/70 bg-surface-subtle/70 focus-within:border-accent/80 focus-within:ring-1 focus-within:ring-accent/40 transition-all overflow-hidden flex flex-col">
             <textarea
@@ -124,7 +127,7 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Baseline BPMN
+            Base BPMN
             {oldXml && (
               <span className="ml-1.5 text-[10px] font-mono text-slate-400">
                 ({getLineCount(oldXml)})
@@ -141,7 +144,7 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Evolved BPMN
+            New BPMN
             {newXml && (
               <span className="ml-1.5 text-[10px] font-mono text-slate-400">
                 ({getLineCount(newXml)})
@@ -150,7 +153,6 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
           {/* Preview vs XML Mode Toggle */}
           <div className="flex items-center gap-0.5 bg-surface-subtle p-0.5 rounded-md border border-border/60 text-xs">
             <button
@@ -180,65 +182,24 @@ export const BPMNEditorPanel: React.FC<BPMNEditorPanelProps> = ({
               <span>XML</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === 'split' ? 'old' : 'split')}
-            className={`h-7 px-2.5 rounded text-xs font-medium inline-flex items-center gap-1.5 transition-colors border ${
-              activeTab === 'split'
-                ? 'bg-surface-elevated text-accent border-accent/40'
-                : 'text-slate-400 hover:text-slate-200 bg-surface-subtle border-border/60'
-            }`}
-            title="Toggle side-by-side split view"
-          >
-            {activeTab === 'split' ? (
-              <>
-                <Square className="w-3.5 h-3.5" />
-                <span>Tabs</span>
-              </>
-            ) : (
-              <>
-                <Columns className="w-3.5 h-3.5" />
-                <span>Split View</span>
-              </>
-            )}
-          </button>
-        </div>
       </div>
 
       {/* Editor Body */}
-      {activeTab === 'split' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border/60">
-          {renderSingleEditor(
-            'Baseline BPMN',
-            oldXml,
-            setOldXml,
-            oldFileInput,
-            'Paste baseline BPMN 2.0 XML...'
-          )}
-          {renderSingleEditor(
-            'Evolved BPMN',
-            newXml,
-            setNewXml,
-            newFileInput,
-            'Paste target BPMN 2.0 XML...'
-          )}
-        </div>
-      ) : activeTab === 'old' ? (
+      {activeTab === 'old' ? (
         renderSingleEditor(
-          'Baseline BPMN (Current Architecture)',
+          'Base BPMN',
           oldXml,
           setOldXml,
           oldFileInput,
-          'Paste baseline BPMN 2.0 XML or load a preset scenario...'
+          'Paste base BPMN 2.0 XML or select from toolbar...'
         )
       ) : (
         renderSingleEditor(
-          'Evolved BPMN (Target Architecture)',
+          'New BPMN',
           newXml,
           setNewXml,
           newFileInput,
-          'Paste target BPMN 2.0 XML with new authorization/credit check gates...'
+          'Paste new BPMN 2.0 XML or select from toolbar...'
         )
       )}
     </div>
