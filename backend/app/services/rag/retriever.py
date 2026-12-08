@@ -106,15 +106,15 @@ class BPMNContextRetriever:
             bpmn_ids=bpmn_ids,
             layer="backend",
             domain=primary_domain,
-            top_k=max(top_k_per_layer, 8),
+            top_k=max(top_k_per_layer, 10),
         )
 
         frontend_chunks = self.store.search(
-            query=query_str + " component panel workspace page form status action api",
+            query=query_str + " component panel workspace page form status action api client types",
             bpmn_ids=bpmn_ids,
             layer="frontend",
             domain=primary_domain,
-            top_k=max(top_k_per_layer, 5),
+            top_k=max(top_k_per_layer, 8),
         )
 
         css_chunks = self.store.search(
@@ -131,10 +131,10 @@ class BPMNContextRetriever:
             top_k=max(top_k_per_layer, 6),
         )
 
-        backend_text = self._format_chunks(backend_chunks, max_lines=250)
-        frontend_text = self._format_chunks(frontend_chunks, max_lines=120)
+        backend_text = self._format_chunks(backend_chunks, max_lines=300)
+        frontend_text = self._format_chunks(frontend_chunks, max_lines=220)
         css_text = self._format_chunks(css_chunks, max_lines=60)
-        docs_text = self._format_chunks(docs_chunks, max_lines=80)
+        docs_text = self._format_chunks(docs_chunks, max_lines=120)
 
         all_chunks = backend_chunks + frontend_chunks + css_chunks + docs_chunks
 

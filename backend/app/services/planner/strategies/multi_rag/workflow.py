@@ -129,8 +129,8 @@ async def run_multi_rag(
             f"## Already Retrieved RAG File Paths ({len(existing_paths)}):\n"
             f"{', '.join(existing_paths) if existing_paths else 'None'}\n\n"
             f"## Verified Repository Metadata & File Paths:\n{meta_lines}\n\n"
-            f"Identify up to 4 additional files from Verified Repository File Paths that should be read "
-            f"directly from disk to verify exact signatures, UI components, or schema details."
+            f"Identify up to 5 additional or truncated files from Verified Repository File Paths that should be read "
+            f"directly from disk to verify exact signatures, frontend UI components, test doubles, or schema details."
         )
 
         text, meta = await invoke_llm_text(
@@ -144,24 +144,32 @@ async def run_multi_rag(
             requested_files = []
 
         inspected: List[str] = []
-        extra_blocks: List[str] = []
+        backend_extra_blocks: List[str] = []
+        frontend_extra_blocks: List[str] = []
         extra_chunks: List[DocumentChunk] = list(rag_ctx.chunks or [])
 
-        for rel_path in requested_files[:4]:
+        for rel_path in requested_files[:5]:
             if not isinstance(rel_path, str):
                 continue
-            file_content = read_repo_file_safe(state["active_repo_path"], rel_path, max_lines=220)
+            file_content = read_repo_file_safe(state["active_repo_path"], rel_path, max_lines=300)
             if file_content:
                 inspected.append(rel_path)
-                extra_blocks.append(
-                    f"--- [Direct File Inspection] Source: {rel_path} (Status: VERIFIED) ---\n{file_content}\n"
+                block = f"--- [Direct File Inspection] Source: {rel_path} (Status: VERIFIED) ---\n{file_content}\n"
+                lower_p = rel_path.lower().replace("\\", "/")
+                is_frontend = (
+                    lower_p.startswith(("frontend/", "web/", "client/", "ui/"))
+                    or lower_p.endswith((".tsx", ".jsx", ".vue", ".svelte", ".css", ".scss"))
                 )
+                if is_frontend:
+                    frontend_extra_blocks.append(block)
+                else:
+                    backend_extra_blocks.append(block)
                 extra_chunks.append(
                     DocumentChunk(
                         id=f"inspected:{rel_path}",
                         content=file_content,
                         source_path=rel_path,
-                        layer="inspected",
+                        layer="frontend" if is_frontend else "backend",
                         type="direct_read",
                         domain="verified",
                         bpmn_ids=[],
@@ -169,10 +177,12 @@ async def run_multi_rag(
                     )
                 )
 
+        all_extra_blocks = backend_extra_blocks + frontend_extra_blocks
         updated_rag_ctx = RetrievedContextResponse(
             backend_context=rag_ctx.backend_context
-            + ("\n\n=== DIRECTLY INSPECTED FILES (BY RESEARCHER AGENT) ===\n" + "\n".join(extra_blocks) if extra_blocks else ""),
-            frontend_context=rag_ctx.frontend_context,
+            + ("\n\n=== DIRECTLY INSPECTED BACKEND/SCHEMA FILES (BY RESEARCHER AGENT) ===\n" + "\n".join(backend_extra_blocks) if backend_extra_blocks else ""),
+            frontend_context=rag_ctx.frontend_context
+            + ("\n\n=== DIRECTLY INSPECTED FRONTEND FILES (BY RESEARCHER AGENT) ===\n" + "\n".join(frontend_extra_blocks) if frontend_extra_blocks else ""),
             css_context=rag_ctx.css_context,
             docs_context=rag_ctx.docs_context,
             total_retrieved=len(extra_chunks),
@@ -195,7 +205,7 @@ async def run_multi_rag(
         )
         return {
             "rag_context": updated_rag_ctx,
-            "extra_evidence_text": "\n".join(extra_blocks),
+            "extra_evidence_text": "\n".join(all_extra_blocks),
             "inspected_files": inspected,
             "llm_calls": state["llm_calls"] + 1,
             "traces": state["traces"] + [trace],
@@ -266,10 +276,16 @@ async def run_multi_rag(
     # --- Node 4: Technical Reviewer / Critic Agent ---
     async def technical_reviewer_node(state: MultiAgentState) -> Dict[str, Any]:
         t0 = time.perf_counter()
+        extra_inspected_section = (
+            f"\n\n## Directly Inspected Full Files (by Researcher):\n{state['extra_evidence_text'][:10000]}"
+            if state.get("extra_evidence_text")
+            else ""
+        )
         prompt = (
             f"## BPMN Analyst Report:\n{state['bpmn_analysis']}\n\n"
-            f"## Retrieved Codebase Snippets (Backend):\n{state['rag_context'].backend_context[:8000]}\n\n"
-            f"## Retrieved Codebase Snippets (Frontend):\n{state['rag_context'].frontend_context[:4000]}\n\n"
+            f"## Retrieved Codebase Snippets (Backend):\n{state['rag_context'].backend_context[:14000]}\n\n"
+            f"## Retrieved Codebase Snippets (Frontend):\n{state['rag_context'].frontend_context[:10000]}"
+            f"{extra_inspected_section}\n\n"
             f"## Draft Implementation Plan to Audit:\n{state['draft_plan']}\n"
         )
 
