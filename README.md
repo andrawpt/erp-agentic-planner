@@ -1,121 +1,716 @@
 # ERP Agentic Planner
 
-BPMN-driven engineering plan generator for the **Simple-ERP** codebase.
+BPMN-driven engineering plan generator for ERP codebases.
 
-The project compares two versions of a BPMN 2.0 process model, computes a deterministic semantic delta, retrieves relevant codebase context, and asks an LLM to produce an implementation plan covering database migrations, backend services, and frontend changes.
+The project compares a baseline and a target BPMN 2.0 process model, computes a deterministic semantic delta, splits the changes into focused change units, retrieves relevant codebase context, and asks an LLM to produce an implementation plan covering database migrations, backend services, and frontend changes.
 
-> **Current status:** MVP. The implementation is a single-shot planner with retrieval-augmented generation. Multi-agent setups, automated evaluation, and anti-hallucination guardrails are planned but not yet implemented.
+> **Status:** MVP (`v0.1.0`). All three planning setups are implemented, including a LangGraph multi-agent workflow. Automated evaluation, hybrid retrieval, and production hardening are not yet implemented.
 
 ---
 
 ## Table of Contents
 
 1. [Overview](#1-overview)
-2. [Key Features](#2-key-features)
-3. [Architecture](#3-architecture)
-4. [How It Works](#4-how-it-works)
-5. [Tech Stack](#5-tech-stack)
-6. [Repository Structure](#6-repository-structure)
-7. [Prerequisites](#7-prerequisites)
-8. [Configuration](#8-configuration)
-9. [Getting Started](#9-getting-started)
-10. [API Reference](#10-api-reference)
-11. [RAG Design](#11-rag-design)
-12. [LLM Providers](#12-llm-providers)
-13. [Validation Snapshot](#13-validation-snapshot)
-14. [Known Limitations](#14-known-limitations)
-15. [Roadmap](#15-roadmap)
-16. [Troubleshooting](#16-troubleshooting)
-17. [Acknowledgements](#17-acknowledgements)
+2. [Features](#2-features)
+3. [Quick Start](#3-quick-start)
+4. [Configuration](#4-configuration)
+5. [Usage](#5-usage)
+6. [Planning Setups](#6-planning-setups)
+7. [API Reference](#7-api-reference)
+8. [Architecture](#8-architecture)
+9. [RAG Design](#9-rag-design)
+10. [Known Limitations](#10-known-limitations)
+11. [Roadmap](#11-roadmap)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Acknowledgements](#13-acknowledgements)
 
 ---
 
 ## 1. Overview
 
-Changing a business process usually requires coordinated changes across database schemas, backend services, API contracts, and frontend components. In the Simple-ERP project, BPMN models act as the process source of truth, but translating a process change into an engineering plan is still manual.
+Changing a business process usually requires coordinated changes across database schemas, backend services, API contracts, and frontend components. BPMN models often act as the process source of truth, but translating a process change into an engineering plan is still manual.
 
 **ERP Agentic Planner** automates the first draft of that translation:
 
-1. Parse the baseline and evolved BPMN models.
-2. Compute a semantic delta (added, modified, and removed nodes and flows).
-3. Retrieve relevant codebase knowledge from the Simple-ERP repository.
-4. Build a grounded prompt containing process changes, code context, and enterprise constraints.
-5. Generate a structured engineering plan as Markdown.
+1. Parse the baseline and target BPMN models.
+2. Compute a deterministic semantic delta (added, modified, and removed nodes and sequence flows).
+3. Split the delta into focused change units, so one process change does not get mixed with another.
+4. Collect repository context through BM25 retrieval, repository metadata, and optional direct file inspection.
+5. Generate a structured engineering plan for each change unit using one of three planning setups.
+6. Return the plans, execution specs, and agent traces through the REST API or the React dashboard.
 
-The current implementation focuses on a deterministic pipeline and reproducible context injection. It intentionally does **not** claim to be a fully autonomous multi-agent system yet.
+The deterministic work (parsing, diffing, change-unit splitting, retrieval) does not depend on the LLM. The LLM is used only for the generative stages: analysis, research, plan synthesis, and review.
 
-### Design Goals
-
-- **Deterministic process analysis:** BPMN parsing and diffing do not depend on the LLM.
-- **Grounded generation:** plans should reference existing codebase patterns and paths.
-- **Provider-agnostic LLM integration:** the model can be swapped without changing the planner logic.
-- **Inspectable pipeline:** each stage can be tested independently through the REST API.
-
----
-
-## 2. Key Features
-
-- **BPMN 2.0 parser:** nodes, lanes, sequence flows, conditions, and message flows.
-- **Deterministic diff engine:** detects added, modified, and removed nodes and sequence flows.
-- **BM25-based RAG:** 308 chunks from 101 source files across documentation, Go backend, TypeScript frontend, and CSS.
-- **Grounded prompt builder:** combines the BPMN delta, retrieved code snippets, and codebase metadata.
-- **Enterprise constraints:** Maker-Checker, row-level locking, audit trails, migration ordering, and CSS token reuse are encoded in the prompt.
-- **Multi-provider LLM factory:** OpenRouter, OpenAI, Google Gemini, Groq, and Ollama.
-- **REST API:** 13 endpoints for health checks, LLM testing, BPMN parsing/diffing, RAG indexing/search, and plan generation.
-- **Bundled scenarios:** Procure-to-Pay (P2P) and Order-to-Cash (O2C) sample BPMN pairs.
-- **Optional React client:** a Vite-based frontend for manually exercising the API.
-
----
-
-## 3. Architecture
-
-### 3.1 High-Level Architecture
+### High-Level Pipeline
 
 ```mermaid
 flowchart LR
-    subgraph Client
-        UI["React Dashboard"]
+    subgraph INPUT["Inputs"]
+        OLD["Baseline BPMN XML"]
+        NEW["Target BPMN XML"]
+        REPO["Target repository"]
     end
 
-    subgraph Backend["FastAPI Backend"]
-        API["REST API /api/v1"]
-        ORCH["Planner Orchestrator"]
-        PARSER["BPMN Parser"]
-        DIFF["Deterministic Diff Engine"]
-        RET["RAG Retriever"]
-        PROMPT["Prompt Builder"]
-        FACTORY["LLM Factory"]
+    subgraph DET["Deterministic analysis"]
+        PARSE["BPMN parser"]
+        DIFF["Diff engine"]
+        SPLIT["Change-unit splitter"]
     end
 
-    subgraph Knowledge["Knowledge Base"]
-        ERP["Simple-ERP Repository"]
-        IDX["Codebase Indexer"]
-        STORE[("BM25 JSON Index")]
+    subgraph KB["Codebase knowledge"]
+        INDEXER["Codebase indexer"]
+        STORE[("BM25 index<br/>rag_index.json")]
+        RETRIEVER["Context retriever"]
     end
 
-    PROVIDER["LLM Provider<br/>OpenRouter / OpenAI / Gemini / Groq / Ollama"]
-    PLAN["Engineering Plan<br/>Markdown"]
+    subgraph SETUP["Selected planning setup"]
+        MODE{"mode"}
+        S1["Single Agent<br/>No RAG"]
+        S2["Single Agent<br/>With RAG"]
+        S3["Multi-Agent<br/>LangGraph + RAG"]
+    end
 
-    UI --> API
-    API --> ORCH
-    ORCH --> PARSER
-    PARSER --> DIFF
-    ORCH --> RET
-    ORCH --> PROMPT
-    PROMPT --> FACTORY
-    FACTORY --> PROVIDER
-    PROVIDER --> PLAN
-    PLAN --> ORCH
-    ERP --> IDX
-    IDX --> STORE
-    STORE --> RET
+    OUT["PlanItem list<br/>Markdown + execution_spec + agent_traces"]
+
+    OLD --> PARSE
+    NEW --> PARSE
+    PARSE --> DIFF
+    DIFF --> SPLIT
+    SPLIT --> MODE
+    MODE --> S1
+    MODE --> S2
+    MODE --> S3
+    REPO --> INDEXER
+    INDEXER --> STORE
+    STORE --> RETRIEVER
+    RETRIEVER --> S2
+    RETRIEVER --> S3
+    REPO -.->|direct file inspection| S3
+    S1 --> OUT
+    S2 --> OUT
+    S3 --> OUT
 ```
 
-### 3.2 Execution Sequence
+### Design Goals
+
+- **Deterministic process analysis:** BPMN parsing, diffing, and change-unit splitting never depend on the LLM.
+- **Grounded generation:** plans should reference verified repository paths, symbols, migrations, and UI patterns.
+- **Comparable planning setups:** the same diff and retrieval inputs can be run through single-agent and multi-agent configurations.
+- **Provider-agnostic LLM integration:** the model can be swapped without changing planner logic.
+- **Inspectable pipeline:** each stage is available through the REST API, and every plan carries an execution spec and agent trace.
+
+---
+
+## 2. Features
+
+- **BPMN 2.0 parser:** nodes, tasks, events, gateways, subprocesses, call activities, lanes, sequence flows, conditions, message flows, and text annotations.
+- **Deterministic diff engine:** detects added, removed, and modified nodes and sequence flows, including field-level changes.
+- **Change-unit splitter:** turns changed activities into focused planning units and attaches adjacent changed gateways/events to the relevant unit.
+- **Three planning setups:** `single_no_rag`, `single_rag`, and `multi_rag` (LangGraph).
+- **BM25 retrieval:** indexes documentation, backend code and migrations, frontend code, and CSS across four retrieval layers.
+- **Dynamic target repository:** index and plan against any local repository, not only the default `simple-cuti` / `Simple-ERP` examples.
+- **Repository-aware prompts:** includes verified paths, migration conventions, framework metadata, and enterprise constraints.
+- **Multi-plan responses:** one `PlanItem` per change unit, with a summary and an aggregate response.
+- **Execution specs:** machine-readable artifacts derived from each plan, including migrations, code modifications, evidence sources, and self-check results.
+- **Agent traces:** per-step status, duration, and summary for each planning setup.
+- **Multi-provider LLM factory:** NVIDIA NIM (default), OpenRouter, OpenAI, Google Gemini, Groq, and Ollama.
+- **React dashboard:** repository loader, BPMN picker/upload, BPMN preview, semantic delta viewer, plan viewer, execution trace, and light/dark themes.
+- **REST API:** 15 endpoints for health checks, LLM testing, BPMN parsing/diffing, repository indexing, RAG search, and plan generation.
+
+---
+
+## 3. Quick Start
+
+### 3.1 Prerequisites
+
+- Python 3.11 or newer
+- Node.js 18 or newer and npm (for the frontend)
+- Git
+- An API key for at least one supported LLM provider
+- A local checkout of the target repository you want to analyze (for example, `simple-cuti` or `Simple-ERP`)
+
+> The backend loads `.env` and the default RAG index relative to the current working directory. Run backend commands from `backend/` unless you explicitly configure absolute paths.
+
+### 3.2 Backend Setup
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `backend/.env` and configure at least:
+
+- one provider API key,
+- `LLM_PROVIDER` and `LLM_MODEL`,
+- `SIMPLE_ERP_PATH` (or pass `target_repo_path` per request).
+
+Start the API:
+
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Verify that the API is running:
+
+```bash
+curl http://localhost:8000/api/v1/health
+curl http://localhost:8000/api/v1/llm/info
+```
+
+Interactive API documentation:
+
+- `http://localhost:8000/docs`
+- `http://localhost:8000/redoc`
+
+### 3.3 Build the RAG Index
+
+A prebuilt index is available at `backend/data/rag_index.json`. It is a snapshot of the last indexed repository, so rebuild it whenever you switch target repositories or want fresh context.
+
+Index the repository configured in `backend/.env`:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/rag/index"
+```
+
+Index a specific directory:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/rag/index" \
+  -H "Content-Type: application/json" \
+  -d '{"repo_path": "/absolute/path/to/target-repo"}'
+```
+
+The same operation is available with a query parameter:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/rag/index?base_dir=/absolute/path/to/target-repo"
+```
+
+Check index status:
+
+```bash
+curl http://localhost:8000/api/v1/rag/status
+```
+
+Indexing is synchronous and replaces the active index. Only one repository is indexed at a time.
+
+### 3.4 Frontend Setup
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The development server runs at `http://localhost:5173` and proxies `/api` requests to `http://localhost:8000`.
+
+For a production build:
+
+```bash
+npm run build
+npm run preview
+```
+
+### 3.5 Smoke Test
+
+With the backend running:
+
+```bash
+curl http://localhost:8000/api/v1/health
+curl http://localhost:8000/api/v1/llm/info
+curl http://localhost:8000/api/v1/rag/status
+```
+
+There is currently no automated test suite. The project is validated manually through the REST API and the dashboard; this is tracked in [Known Limitations](#10-known-limitations) and [Roadmap](#11-roadmap).
+
+---
+
+## 4. Configuration
+
+Configuration is loaded from `backend/.env` using `pydantic-settings`. The file is gitignored and must not contain committed secrets.
+
+### 4.1 Core Settings
+
+| Variable | Default | Description |
+|---|---|---|
+| `PROJECT_NAME` | `ERP Agentic Planner` | API and OpenRouter title |
+| `ENVIRONMENT` | `development` | Environment label; `development` also enables Uvicorn reload in `python -m app.main` |
+| `HOST` | `0.0.0.0` | API bind address |
+| `PORT` | `8000` | API port |
+| `API_V1_PREFIX` | `/api/v1` | API route prefix |
+| `CORS_ORIGINS` | localhost ports 5173, 3000, 8000 | Allowed frontend origins as a JSON list |
+| `LLM_PROVIDER` | `nvidia` | Active provider |
+| `LLM_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` | Provider-specific model ID |
+| `LLM_TEMPERATURE` | `0.2` | Sampling temperature |
+| `LLM_MAX_TOKENS` | `16384` | Maximum completion tokens |
+
+### 4.2 LLM Providers
+
+| Provider | `LLM_PROVIDER` values | Required key | Additional settings |
+|---|---|---|---|
+| NVIDIA NIM (default) | `nvidia`, `nvidia_nim` | `NVIDIA_API_KEY` | `NVIDIA_BASE_URL` (default `https://integrate.api.nvidia.com/v1`) |
+| OpenRouter | `openrouter`, `open_router` | `OPENROUTER_API_KEY` or `OPENAI_API_KEY` | `OPENROUTER_BASE_URL`, `OPENROUTER_REASONING_MAX_TOKENS` |
+| OpenAI | `openai` | `OPENAI_API_KEY` | Uses the OpenAI SDK through LangChain |
+| Google Gemini | `google` | `GOOGLE_API_KEY` | Automatic fallback chain for selected Gemini models |
+| Groq | `groq` | `GROQ_API_KEY` | `GROQ_BASE_URL`; completion tokens are capped at 8192 |
+| Ollama | `ollama` | None | `OLLAMA_BASE_URL` (default `http://localhost:11434`) |
+
+Provider notes:
+
+- The default configuration uses NVIDIA NIM through an OpenAI-compatible endpoint.
+- OpenRouter accepts an optional reasoning budget through `OPENROUTER_REASONING_MAX_TOKENS` and sends `HTTP-Referer` and `X-Title` headers.
+- Ollama tries `langchain-ollama`, then `langchain-community`, then an OpenAI-compatible endpoint. `langchain-ollama` is not listed in `requirements.txt`; install it separately for the best Ollama compatibility.
+- Any provider that exposes an OpenAI-compatible API can be used through the OpenRouter or NVIDIA NIM paths if its model ID is supported by the account.
+
+### 4.3 Target Repository and RAG Settings
+
+| Variable | Required | Description |
+|---|---|---|
+| `SIMPLE_ERP_PATH` | Recommended | Path to the target repository. Can be set in `backend/.env`. |
+| `TARGET_REPO_PATH` | Optional | Process-environment override read by the path resolver. Useful in shells and CI. |
+| `RAG_DATA_DIR` | No | Directory for `rag_index.json`; default `data` relative to the backend working directory |
+
+Path resolution order:
+
+1. `target_repo_path` in a plan request, if provided.
+2. The repository path stored in the active RAG index.
+3. `SIMPLE_ERP_PATH` from `.env`.
+4. `TARGET_REPO_PATH` or `SIMPLE_ERP_PATH` from the process environment.
+5. Fallback candidates relative to the backend working directory: `../../simple-cuti`, `../simple-cuti`, `simple-cuti`, then the same variants of `Simple-ERP`.
+
+The target repository can be any local codebase that the indexer understands. `simple-cuti` and `Simple-ERP` are only default examples.
+
+### 4.4 Example NVIDIA Configuration
+
+```dotenv
+PROJECT_NAME="ERP Agentic Planner"
+ENVIRONMENT="development"
+HOST="0.0.0.0"
+PORT=8000
+CORS_ORIGINS=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://localhost:8000"]
+
+LLM_PROVIDER="nvidia"
+LLM_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
+LLM_TEMPERATURE=0.2
+LLM_MAX_TOKENS=16384
+
+NVIDIA_API_KEY="<your-api-key>"
+NVIDIA_BASE_URL="https://integrate.api.nvidia.com/v1"
+
+SIMPLE_ERP_PATH="/absolute/path/to/target-repo"
+RAG_DATA_DIR="data"
+```
+
+### 4.5 Example OpenRouter Configuration
+
+```dotenv
+LLM_PROVIDER="openrouter"
+LLM_MODEL="<provider/model-id>"
+LLM_TEMPERATURE=0.2
+LLM_MAX_TOKENS=16384
+
+OPENROUTER_API_KEY="<your-api-key>"
+OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
+OPENROUTER_REASONING_MAX_TOKENS=2048
+```
+
+---
+
+## 5. Usage
+
+### 5.1 Web UI Workflow
+
+1. Start the backend on port `8000` and the Vite dev server on port `5173`.
+2. Enter the target repository path in the toolbar and click **Load & Index**. This rebuilds the BM25 index and scans the repository for `.bpmn` files.
+3. Select a **Base BPMN** and a **New BPMN** from the repository file picker, or paste/upload XML manually.
+4. Use the preview/XML toggle to inspect either model.
+5. Click **Analyze Diff** to view added, modified, and removed nodes and flows.
+6. Select a planning setup: single agent without RAG, single agent with RAG, or multi-agent with RAG.
+7. Click **Generate Plan**.
+8. Inspect the generated plans in the right-hand panel:
+   - one tab per change unit,
+   - rendered Markdown, raw Markdown, or execution-spec JSON,
+   - plan status and self-check results,
+   - agent execution trace for multi-agent runs,
+   - copy/download actions.
+9. Toggle the light/dark theme from the header. The preference is stored in `localStorage`.
+
+### 5.2 Generate a Plan from the API
+
+Using files:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/plan/generate-from-files" \
+  -F "old_file=@/absolute/path/to/baseline.bpmn" \
+  -F "new_file=@/absolute/path/to/target.bpmn" \
+  -F "custom_instructions=Focus on backward-compatible database changes."
+```
+
+> `/plan/generate-from-files` accepts only `old_file`, `new_file`, and `custom_instructions`. It always uses the default planning setup (`single_rag`). To choose `mode`, `max_revisions`, or `target_repo_path`, use the JSON endpoint below.
+
+Using JSON:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/plan/generate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "old_bpmn_xml": "<baseline BPMN XML>",
+    "new_bpmn_xml": "<target BPMN XML>",
+    "mode": "multi_rag",
+    "max_revisions": 1,
+    "target_repo_path": "/absolute/path/to/target-repo",
+    "custom_instructions": "Focus on backward-compatible database changes.",
+    "temperature": 0.2,
+    "max_tokens": 16384
+  }'
+```
+
+### 5.3 What the Response Contains
+
+- `plan_markdown` and `execution_spec` mirror the first generated plan for backwards compatibility.
+- `plans[]` contains one `PlanItem` per change unit. Use this array for multi-change processes.
+- `delta_summary` is the full BPMN delta summary.
+- `retrieved_chunks_count`, `latency_ms`, and `llm_calls` describe the aggregate run.
+- `provider` and `model` identify the LLM configuration.
+- `metadata` contains the last provider response metadata, such as token usage and finish reason when available.
+
+### 5.4 Plan Output Sections
+
+Every plan follows the same 10-section Markdown template:
+
+| # | Section | Contents |
+|---:|---|---|
+| 1 | BPMN Delta | Process evolution, original vs proposed model, BPMN gaps and anomalies |
+| 2 | Codebase Evidence | Verified repository snippets, paths, and evidence status |
+| 3 | State Machine & Workflow Validation | State definitions, transition matrix, path completeness audit |
+| 4 | Database & Migration Plan | Schema compatibility, forward migration, rollback, risk assessment |
+| 5 | Backend Implementation Plan | Minimal unified diffs for handlers, services, repositories, and models |
+| 6 | Frontend & Styling Plan | Minimal unified diffs for components, API clients, and design tokens |
+| 7 | Assumptions | Documented engineering assumptions and resolved ambiguities |
+| 8 | Open Questions | Fatal business-domain blockers, if any |
+| 9 | Implementation Sequence & Verification Checklist | Ordered work plan and verification steps |
+| 10 | Mandatory Self-Check Gate | 11-point PASS/FAIL/BLOCKED self-check |
+
+Each plan reports one of three statuses: `READY`, `BLOCKED_BY_OPEN_QUESTIONS`, or `DRAFT`.
+
+### 5.5 Enterprise Constraints in the Prompt
+
+The system prompt encodes ERP-specific expectations, including:
+
+- Maker-Checker separation of duties,
+- row-level locking for concurrent state transitions,
+- audit trails for critical actions,
+- backward-compatible, ordered database migrations,
+- reuse of existing CSS design tokens and UI patterns,
+- verified evidence labels instead of invented paths or symbols.
+
+These constraints improve consistency, but they do not replace human review. See [Known Limitations](#10-known-limitations).
+
+---
+
+## 6. Planning Setups
+
+All three setups share the same deterministic preprocessing: BPMN parsing, diffing, and change-unit splitting. They differ in how much context they receive and how many LLM steps they execute.
+
+### 6.1 Mode Comparison
+
+| Setup | `mode` | Codebase context | Repository metadata | LLM calls | Revision loop |
+|---|---|---|---|---|---|
+| Single Agent, no RAG | `single_no_rag` | None | No | 1 | No |
+| Single Agent, with RAG | `single_rag` | BM25 retrieval across four layers | Yes | 1 | No |
+| Multi-Agent, LangGraph + RAG | `multi_rag` | Initial BM25 retrieval + up to 5 direct file reads | Yes | 4 + revisions | Yes, up to `max_revisions` |
+
+`single_rag` is the default. `max_revisions` applies only to `multi_rag` and accepts `0`-`3` (default `1`).
+
+### 6.2 Single Agent Without RAG (`single_no_rag`)
+
+The simplest baseline. The model receives the BPMN XML, the deterministic delta, custom instructions, and the enterprise rules, but no retrieved code, repository metadata, or file contents.
+
+```mermaid
+flowchart LR
+    U["Change-unit delta"] --> P["Prompt builder<br/>BPMN XML + delta + enterprise rules"]
+    P --> L["LLM<br/>1 call"]
+    L --> O["10-section Markdown plan"]
+    O --> S["execution_spec<br/>+ 1 agent trace"]
+```
+
+Use this setup to measure the value of retrieval or to get a quick draft from process structure alone. Path-level grounding is weakest here; the prompt requires uninspected references to be marked `UNVERIFIED` or `INFERRED`.
+
+### 6.3 Single Agent With RAG (`single_rag`)
+
+The balanced default. Before generation, the retriever builds a query from changed nodes, lanes, annotations, called elements, and flow conditions. It performs BM25 search per layer and adds repository metadata such as detected paths and migration filenames.
+
+```mermaid
+flowchart LR
+    U["Change-unit delta"] --> R["BM25 retrieval<br/>backend / frontend / CSS / docs"]
+    U --> M["Repository metadata<br/>paths, migrations, tech stack"]
+    R --> P["Prompt builder<br/>delta + retrieved snippets + metadata"]
+    M --> P
+    P --> L["LLM<br/>1 call"]
+    L --> O["10-section plan<br/>execution_spec + trace"]
+```
+
+This setup is a single LLM call and is usually the best cost/quality tradeoff for well-scoped changes.
+
+### 6.4 Multi-Agent With RAG (`multi_rag`)
+
+The highest-grounding setup, implemented as a LangGraph `StateGraph`. It uses four agents and can revise the plan when the reviewer finds technical defects.
+
+```mermaid
+flowchart TD
+    U["Change-unit delta"] --> A["1. BPMN Analyst<br/>audits delta, lanes, annotations, gaps"]
+    U --> R["Initial BM25 retrieval<br/>backend / frontend / CSS / docs"]
+    R --> B["2. Codebase Researcher<br/>RAG + up to 5 direct file reads"]
+    A --> B
+    REPO["Target repository"] --> B
+    B --> C["3. Implementation Planner<br/>10-section plan + unified diffs"]
+    C --> D["4. Technical Reviewer<br/>compile, transaction, dead-code audit"]
+    D --> Q{"REVISE and<br/>revision budget left?"}
+    Q -->|yes| C
+    Q -->|no| O["PlanItem<br/>plan + execution_spec + traces"]
+```
+
+What each agent does:
+
+1. **BPMN Analyst** audits the delta, lanes, annotations, called elements, and process gaps.
+2. **Codebase Researcher** receives the initial RAG context, identifies up to five additional or truncated files, and reads them directly from disk with a 300-line limit.
+3. **Implementation Planner** synthesizes or revises the 10-section plan and unified diffs.
+4. **Technical Reviewer** audits the draft for compile errors, transaction boundaries, dead code, and self-check defects. It returns a JSON verdict (`APPROVE` or `REVISE`) and a list of critical issues.
+
+The reviewer can route back to the planner until the revision budget is exhausted. A run uses at least four LLM calls and records one execution trace per agent step.
+
+### 6.5 Multi-Plan Behavior
+
+- One changed activity produces one change unit and one plan.
+- If several distinct activities change, the response contains several `PlanItem` objects, one per activity.
+- Adjacent changed gateways and events are attached to the activity unit they guard or follow.
+- If only gateways or flows change, the planner returns one combined workflow-logic plan.
+- The top-level `plan_markdown` mirrors the first plan; use `plans[]` to access every change unit.
+
+---
+
+## 7. API Reference
+
+All endpoints are prefixed with `/api/v1`.
+
+### 7.1 Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Service health check |
+| `GET` | `/llm/info` | Current provider, model, and key status |
+| `POST` | `/llm/test` | Test an LLM prompt |
+| `POST` | `/bpmn/parse` | Parse BPMN XML into a structured model |
+| `POST` | `/bpmn/diff` | Compute a delta from two BPMN XML strings |
+| `POST` | `/bpmn/diff-files` | Compute a delta from uploaded BPMN files |
+| `GET` | `/bpmn/samples` | List the available sample scenario IDs |
+| `GET` | `/bpmn/samples/{sample_id}` | Retrieve a sample scenario (`p2p` or `o2c`) |
+| `POST` | `/rag/index` | Index a repository directory |
+| `GET` | `/rag/status` | Get active index statistics |
+| `GET` | `/rag/bpmn-files` | List `.bpmn` files in the target repository |
+| `GET` | `/rag/bpmn-file` | Read one `.bpmn` file from the target repository |
+| `POST` | `/rag/search` | Search the BM25 index |
+| `POST` | `/plan/generate` | Generate plans from BPMN XML strings |
+| `POST` | `/plan/generate-from-files` | Generate plans from uploaded BPMN files |
+
+> The sample endpoints expect files in `backend/samples/` (`p2p_baseline.bpmn`, `p2p_with_budget_approval.bpmn`, `o2c_baseline.bpmn`, `o2c_with_credit_check.bpmn`). These sample files are not bundled in the repository; add your own BPMN files there to use the sample endpoints, or use the repository BPMN picker instead.
+
+### 7.2 Plan Generation Request
+
+`POST /api/v1/plan/generate`
+
+```json
+{
+  "old_bpmn_xml": "<baseline BPMN XML>",
+  "new_bpmn_xml": "<target BPMN XML>",
+  "mode": "multi_rag",
+  "max_revisions": 1,
+  "target_repo_path": "/absolute/path/to/target-repo",
+  "custom_instructions": "Focus on backward-compatible database changes.",
+  "temperature": 0.2,
+  "max_tokens": 16384
+}
+```
+
+Fields:
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `old_bpmn_xml` | Yes | - | Baseline BPMN XML |
+| `new_bpmn_xml` | Yes | - | Target BPMN XML |
+| `mode` | No | `single_rag` | `single_no_rag`, `single_rag`, or `multi_rag` |
+| `max_revisions` | No | `1` | Revision budget for `multi_rag`; valid range `0`-`3` |
+| `target_repo_path` | No | Active index or configured path | Repository to inspect for this request |
+| `custom_instructions` | No | - | Additional planning directives |
+| `temperature` | No | Provider setting | Per-request sampling temperature |
+| `max_tokens` | No | Provider setting | Per-request completion token limit |
+
+### 7.3 Plan Generation Response
+
+```json
+{
+  "plan_markdown": "# Engineering Implementation Plan...",
+  "execution_spec": {
+    "schema_version": "1.1.0",
+    "mode": "multi_rag",
+    "plan_status": "READY",
+    "bpmn_delta": {},
+    "codebase_evidence_sources": [],
+    "migrations": [],
+    "code_modifications": [],
+    "self_check": []
+  },
+  "plans": [
+    {
+      "unit_id": "PLAN-01",
+      "title": "Added Activity: Budget Approval",
+      "change_type": "ADDED",
+      "mode": "multi_rag",
+      "primary_node_ids": ["PUR-APR-001"],
+      "plan_markdown": "# Engineering Implementation Plan...",
+      "execution_spec": {
+        "schema_version": "1.1.0",
+        "mode": "multi_rag",
+        "plan_status": "READY"
+      },
+      "delta_summary": {
+        "added_nodes": 1,
+        "modified_nodes": 0,
+        "removed_nodes": 0,
+        "added_flows": 2,
+        "modified_flows": 0,
+        "removed_flows": 0,
+        "total_changes": 3
+      },
+      "retrieved_chunks_count": 18,
+      "latency_ms": 62000,
+      "llm_calls": 4,
+      "agent_traces": [
+        {
+          "agent_name": "BPMN Analyst",
+          "step": 1,
+          "status": "DONE",
+          "duration_ms": 9000,
+          "summary": "Audited BPMN delta, lanes, annotations, and process gaps."
+        }
+      ]
+    }
+  ],
+  "total_plans": 1,
+  "mode": "multi_rag",
+  "target_repo_name": "target-repo",
+  "delta_summary": {
+    "added_nodes": 1,
+    "modified_nodes": 0,
+    "removed_nodes": 0,
+    "added_flows": 2,
+    "modified_flows": 0,
+    "removed_flows": 0,
+    "total_changes": 3
+  },
+  "retrieved_chunks_count": 18,
+  "latency_ms": 62000,
+  "llm_calls": 4,
+  "provider": "nvidia",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "metadata": {}
+}
+```
+
+> Numeric values in the example are illustrative. Actual values depend on the target repository, BPMN change, provider, and mode.
+
+### 7.4 Execution Spec
+
+The execution spec is a machine-readable view of a generated plan:
+
+| Field | Description |
+|---|---|
+| `schema_version` | Execution spec version |
+| `mode` | Planning setup that produced the plan |
+| `plan_status` | `READY`, `BLOCKED_BY_OPEN_QUESTIONS`, or `DRAFT` |
+| `bpmn_delta` | Deterministic delta in spec format |
+| `codebase_evidence_sources` | Retrieved chunks with path, layer, domain, and verification status |
+| `migrations` | SQL blocks extracted from the Markdown plan |
+| `code_modifications` | Unified diff blocks extracted from the Markdown plan |
+| `self_check` | Parsed rows from the mandatory self-check table |
+| `unit_id`, `unit_title` | Change unit identity |
+| `inspected_files` | Files read directly by the multi-agent researcher |
+| `revisions_performed` | Number of reviewer-triggered revisions in multi-agent mode |
+
+The plan itself remains Markdown. The execution spec is derived from it; it is not a separately validated JSON schema for the whole plan.
+
+### 7.5 Selected API Examples
+
+List BPMN files in the target repository:
+
+```bash
+curl "http://localhost:8000/api/v1/rag/bpmn-files?repo_path=/absolute/path/to/target-repo"
+```
+
+Read one BPMN file:
+
+```bash
+curl "http://localhost:8000/api/v1/rag/bpmn-file?path=docs/bpmn/purchase.bpmn&repo_path=/absolute/path/to/target-repo"
+```
+
+Search the RAG index:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/rag/search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "maker checker purchase request approval",
+    "layer": "backend",
+    "top_k": 8
+  }'
+```
+
+Compare two BPMN files:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/bpmn/diff-files" \
+  -F "old_file=@/absolute/path/to/baseline.bpmn" \
+  -F "new_file=@/absolute/path/to/target.bpmn"
+```
+
+Test the configured LLM:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/llm/test" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Reply with the word READY.",
+    "temperature": 0.0,
+    "max_tokens": 16
+  }'
+```
+
+---
+
+## 8. Architecture
+
+### 8.1 Backend Components
+
+| Layer | Module | Responsibility |
+|---|---|---|
+| API | `app/api/v1/endpoints/` | Health, LLM, BPMN, RAG, and planning endpoints |
+| Configuration | `app/core/config.py` | Environment settings, provider keys, target repository resolution |
+| LLM factory | `app/core/llm.py` | Provider-specific chat model construction and fallbacks |
+| Schemas | `app/schemas/` | Pydantic request/response models |
+| BPMN services | `app/services/bpmn/` | XML parsing, semantic diffing, change-unit splitting, spec formatting |
+| Planner | `app/services/planner/` | Orchestration, prompt building, and three planning strategies |
+| RAG | `app/services/rag/` | Repository indexing, BM25 scoring, persistence, and retrieval |
+| LLM service | `app/services/llm_service.py` | Lightweight prompt testing and provider info |
+| Application | `app/main.py` | FastAPI app, CORS, lifespan logging, and router registration |
+
+### 8.2 Request Lifecycle
 
 ```mermaid
 sequenceDiagram
-    participant U as User
+    participant U as User or UI
     participant A as FastAPI
     participant O as Orchestrator
     participant D as Diff Engine
@@ -124,105 +719,22 @@ sequenceDiagram
 
     U->>A: POST /api/v1/plan/generate
     A->>O: GeneratePlanRequest
-    O->>D: parse + diff BPMN
+    O->>D: parse and diff BPMN
     D-->>O: BPMNDelta
-    O->>R: retrieve_for_delta(delta)
-    R-->>O: RetrievedContext
-    O->>O: build system + user prompt
-    O->>L: invoke LLM
-    L-->>O: Markdown plan
-    O-->>A: GeneratePlanResponse
-    A-->>U: plan + delta + metadata
+    O->>O: split delta into change units
+    loop For each change unit
+        opt RAG-enabled setup
+            O->>R: retrieve_for_delta()
+            R-->>O: RetrievedContext
+        end
+        O->>L: prompt or multi-agent workflow
+        L-->>O: plan or review verdict
+    end
+    O-->>A: plans[], execution specs, traces
+    A-->>U: GeneratePlanResponse
 ```
 
-### 3.3 Design Note
-
-The current implementation is a **linear orchestration pipeline**, not a ReAct loop or LangGraph multi-agent system. The LLM receives one prepared prompt and produces one final response. There is no persistent memory, conversation history, or LLM tool-calling yet.
-
----
-
-## 4. How It Works
-
-### 4.1 Offline Indexing
-
-The `CodebaseIndexer` scans the Simple-ERP repository and creates retrieval chunks from four layers:
-
-| Layer | Sources | Current Chunks |
-|---|---|---:|
-| `docs` | `docs/*.md` | 172 |
-| `backend` | `backend/internal/**/*.go`, `backend/migrations/*.sql` | 86 |
-| `frontend` | `frontend/features`, `components`, `app`, `lib` | 29 |
-| `css` | `frontend/**/*.css` | 21 |
-| **Total** | **101 source files** | **308 chunks** |
-
-Chunking rules:
-
-- Markdown documents are split by section or table.
-- SQL migrations are split by `CREATE TABLE` blocks.
-- Go and TypeScript files are indexed per file.
-- CSS files are split by selector/comment blocks.
-- Test files, `node_modules`, `.next`, and e2e directories are excluded.
-
-Each chunk stores:
-
-- `id`
-- `content`
-- `source_path`
-- `layer`
-- `type`
-- `domain`
-- `bpmn_ids`
-- optional retrieval `score`
-
-The index is saved to `backend/data/rag_index.json` (approximately 530 KB).
-
-### 4.2 Online Retrieval and Generation
-
-1. The user submits an old BPMN model and a new BPMN model.
-2. `BPMNParser` parses both models into nodes, lanes, sequence flows, conditions, and message flows.
-3. `BPMNDiffEngine` computes added, modified, and removed elements.
-4. `BPMNContextRetriever` infers the business domain from BPMN ID prefixes such as `PUR`, `SAL`, or `INV`.
-5. The retriever builds a query from node names, lanes, and BPMN IDs, then performs BM25 search per layer.
-6. The prompt builder combines the BPMN delta, retrieved snippets, and codebase metadata.
-7. The LLM generates a Markdown implementation plan.
-8. The API returns the plan, delta summary, retrieval count, provider/model information, and token metadata.
-
-The deterministic stages (parsing, diffing, retrieval) are fast. In the sample runs, diffing took 1.4–1.8 ms and retrieval took 0.4–0.5 ms. Most latency comes from LLM generation.
-
-### 4.3 Prompt Structure
-
-The system prompt defines an ERP architect persona and three operating principles:
-
-1. **Deterministic codebase grounding:** follow existing paths, patterns, and architecture.
-2. **Enterprise integrity:** enforce Maker-Checker, row-level locking, audit trails, and backward-compatible migrations.
-3. **Context-driven accuracy:** use the correct next migration number and reuse existing CSS design tokens.
-
-The user prompt is divided into:
-
-- **Context & Inputs:** old BPMN, new BPMN, computed delta, retrieved code, codebase metadata.
-- **Chain-of-Thought Directives:** process topology analysis, codebase grounding, invariant enforcement, artifact generation.
-- **Output Specification:** six mandatory sections, traceability matrix, SQL up/down migrations, Go service code, frontend components, CSS, and an implementation checklist.
-
-The prompt is zero-shot: there are no Few-Shot examples and no persistent memory.
-
----
-
-## 5. Tech Stack
-
-| Area | Technology |
-|---|---|
-| Backend framework | FastAPI, Uvicorn |
-| Data validation | Pydantic v2, pydantic-settings |
-| LLM integration | LangChain Core, LangChain OpenAI, LangChain Google GenAI, LangChain Groq |
-| Retrieval | Custom BM25 implementation over a JSON inverted index |
-| BPMN processing | Python standard library `xml.etree.ElementTree` |
-| Frontend | React 18, Vite, Tailwind CSS, PrismJS |
-| HTTP client | httpx |
-| Runtime | Python 3.11+, Node.js 18+ |
-
----
-
-## 6. Repository Structure
+### 8.3 Repository Structure
 
 ```text
 erp-agentic-planner/
@@ -247,11 +759,18 @@ erp-agentic-planner/
 │   │   │   └── rag.py
 │   │   ├── services/
 │   │   │   ├── bpmn/
-│   │   │   │   ├── parser.py
-│   │   │   │   └── diff_engine.py
+│   │   │   │   ├── diff_engine.py
+│   │   │   │   └── parser.py
 │   │   │   ├── planner/
+│   │   │   │   ├── orchestrator.py
 │   │   │   │   ├── prompts.py
-│   │   │   │   └── orchestrator.py
+│   │   │   │   └── strategies/
+│   │   │   │       ├── base.py
+│   │   │   │       ├── single_no_rag.py
+│   │   │   │       ├── single_rag.py
+│   │   │   │       └── multi_rag/
+│   │   │   │           ├── prompts.py
+│   │   │   │           └── workflow.py
 │   │   │   ├── rag/
 │   │   │   │   ├── indexer.py
 │   │   │   │   ├── retriever.py
@@ -260,441 +779,187 @@ erp-agentic-planner/
 │   │   └── main.py
 │   ├── data/
 │   │   └── rag_index.json
-│   ├── samples/
-│   │   ├── p2p_baseline.bpmn
-│   │   ├── p2p_with_budget_approval.bpmn
-│   │   ├── o2c_baseline.bpmn
-│   │   └── o2c_with_credit_check.bpmn
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
-│   └── src/
-│       ├── components/
-│       ├── services/
-│       ├── types/
-│       └── App.tsx
-├── app/                      # legacy scaffold; canonical backend is backend/app
-├── .env.example
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── BPMNEditorPanel.tsx
+│   │   │   ├── BPMNPreview.tsx
+│   │   │   ├── CodeBlock.tsx
+│   │   │   ├── Header.tsx
+│   │   │   ├── PlanViewer.tsx
+│   │   │   ├── SemanticDeltaViewer.tsx
+│   │   │   └── Toolbar.tsx
+│   │   ├── services/
+│   │   │   └── api.ts
+│   │   ├── types/
+│   │   │   └── index.ts
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   └── main.tsx
+│   ├── index.html
+│   ├── package.json
+│   ├── tailwind.config.ts
+│   ├── tsconfig.json
+│   └── vite.config.ts
 └── README.md
 ```
 
----
+### 8.4 Tech Stack
 
-## 7. Prerequisites
-
-Before running the project, make sure you have:
-
-- Python 3.11 or newer
-- Node.js 18 or newer (only needed for the optional frontend)
-- npm
-- Git
-- An API key for at least one supported LLM provider
-- A local checkout of the **Simple-ERP** repository
-
-By default, the backend looks for Simple-ERP in these locations:
-
-- `../../Simple-ERP`
-- `../Simple-ERP`
-- `Simple-ERP`
-
-For reliable behavior, set `SIMPLE_ERP_PATH` explicitly in `backend/.env`.
+| Area | Technology |
+|---|---|
+| Backend framework | FastAPI, Uvicorn |
+| Data validation | Pydantic v2, pydantic-settings |
+| LLM integration | LangChain Core, LangChain OpenAI, LangChain Google GenAI, LangChain Groq, LangChain Community |
+| Agent orchestration | LangGraph |
+| Retrieval | Custom BM25 implementation over a JSON index |
+| BPMN processing | Python standard library `xml.etree.ElementTree` |
+| Frontend | React 18, TypeScript, Vite 5, Tailwind CSS |
+| UI utilities | PrismJS, lucide-react, clsx, tailwind-merge |
+| HTTP client | httpx |
+| Runtime | Python 3.11+, Node.js 18+ |
 
 ---
 
-## 8. Configuration
-
-Configuration is loaded from `backend/.env` using `pydantic-settings`. The file is gitignored and must not contain committed secrets.
-
-Copy the example file:
-
-```bash
-cd backend
-cp .env.example .env
-```
-
-### 8.1 Core Settings
-
-| Variable | Required | Description | Example |
-|---|---|---|---|
-| `LLM_PROVIDER` | Yes | Active provider: `openrouter`, `openai`, `google`, `groq`, or `ollama` | `openrouter` |
-| `LLM_MODEL` | Yes | Provider-specific model ID | `<your-model-id>` |
-| `LLM_TEMPERATURE` | No | Sampling temperature | `0.2` |
-| `LLM_MAX_TOKENS` | No | Maximum completion tokens | `16384` |
-| `HOST` | No | API bind address | `0.0.0.0` |
-| `PORT` | No | API port | `8000` |
-| `ENVIRONMENT` | No | Environment label | `development` |
-| `CORS_ORIGINS` | No | Allowed frontend origins | `["http://localhost:5173"]` |
-
-### 8.2 Provider Settings
-
-| Variable | Required When | Description |
-|---|---|---|
-| `OPENROUTER_API_KEY` | Using OpenRouter | OpenRouter API key |
-| `OPENROUTER_BASE_URL` | Using OpenRouter | Default: `https://openrouter.ai/api/v1` |
-| `OPENROUTER_REASONING_MAX_TOKENS` | Using OpenRouter reasoning models | Reasoning budget, e.g. `2048` |
-| `OPENAI_API_KEY` | Using OpenAI | OpenAI API key |
-| `GOOGLE_API_KEY` | Using Google Gemini | Google API key |
-| `GROQ_API_KEY` | Using Groq | Groq API key |
-| `GROQ_BASE_URL` | Using Groq | Default: `https://api.groq.com/openai/v1` |
-| `OLLAMA_BASE_URL` | Using Ollama | Default: `http://localhost:11434` |
-
-### 8.3 RAG Settings
-
-| Variable | Required | Description |
-|---|---|---|
-| `SIMPLE_ERP_PATH` | Recommended | Absolute or relative path to the Simple-ERP checkout |
-| `RAG_DATA_DIR` | No | Directory for `rag_index.json`; default `data` |
-
-### 8.4 Example OpenRouter Configuration
-
-```dotenv
-LLM_PROVIDER="openrouter"
-LLM_MODEL="<your-openrouter-model-id>"
-LLM_TEMPERATURE=0.2
-LLM_MAX_TOKENS=16384
-
-OPENROUTER_API_KEY="<your-api-key>"
-OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
-OPENROUTER_REASONING_MAX_TOKENS=2048
-
-SIMPLE_ERP_PATH="/absolute/path/to/Simple-ERP"
-RAG_DATA_DIR="data"
-```
-
----
-
-## 9. Getting Started
-
-### 9.1 Backend Setup
-
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-```
-
-Edit `backend/.env` and configure at least one provider API key and `SIMPLE_ERP_PATH`.
-
-Start the API:
-
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-Verify that the API is running:
-
-```bash
-curl http://localhost:8000/api/v1/health
-curl http://localhost:8000/api/v1/llm/info
-```
-
-Interactive API documentation is available at:
-
-- `http://localhost:8000/docs`
-- `http://localhost:8000/redoc`
-
-### 9.2 Build or Refresh the RAG Index
-
-A prebuilt index is included at `backend/data/rag_index.json`. Re-index only when the Simple-ERP source changes or when you want to index a different checkout.
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/rag/index"
-```
-
-To index a specific directory:
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/rag/index?base_dir=/absolute/path/to/Simple-ERP"
-```
-
-Check index status:
-
-```bash
-curl http://localhost:8000/api/v1/rag/status
-```
-
-Indexing is synchronous and may take a few seconds depending on repository size.
-
-### 9.3 Optional Frontend Setup
-
-The repository includes a Vite/React client for manual API testing. It proxies `/api` requests to `http://localhost:8000`.
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-The development server runs at `http://localhost:5173`.
-
----
-
-## 10. API Reference
-
-All endpoints are prefixed with `/api/v1`.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/health` | Service health check |
-| `GET` | `/llm/info` | Current provider, model, and key status |
-| `POST` | `/llm/test` | Test an LLM prompt |
-| `POST` | `/bpmn/parse` | Parse BPMN XML into a structured model |
-| `POST` | `/bpmn/diff` | Compute a delta from two BPMN XML strings |
-| `POST` | `/bpmn/diff-files` | Compute a delta from uploaded BPMN files |
-| `GET` | `/bpmn/samples` | List bundled sample scenarios |
-| `GET` | `/bpmn/samples/{sample_id}` | Retrieve a sample scenario (`p2p` or `o2c`) |
-| `POST` | `/rag/index` | Index a codebase directory |
-| `GET` | `/rag/status` | Get index statistics |
-| `POST` | `/rag/search` | Search the RAG index |
-| `POST` | `/plan/generate` | Generate a plan from BPMN XML strings |
-| `POST` | `/plan/generate-from-files` | Generate a plan from uploaded BPMN files |
-
-### 10.1 Plan Generation Request
-
-`POST /api/v1/plan/generate`
-
-```json
-{
-  "old_bpmn_xml": "<BPMN XML>",
-  "new_bpmn_xml": "<BPMN XML>",
-  "custom_instructions": "Focus on backward-compatible database changes.",
-  "temperature": 0.2,
-  "max_tokens": 16384
-}
-```
-
-`custom_instructions`, `temperature`, and `max_tokens` are optional.
-
-### 10.2 Plan Generation Response
-
-```json
-{
-  "plan_markdown": "# Engineering Implementation Plan...",
-  "delta_summary": {
-    "added_nodes": 2,
-    "modified_nodes": 2,
-    "removed_nodes": 0,
-    "added_flows": 3,
-    "modified_flows": 1,
-    "removed_flows": 0,
-    "total_changes": 8
-  },
-  "retrieved_chunks_count": 7,
-  "provider": "openrouter",
-  "model": "<model-id>",
-  "metadata": {
-    "token_usage": {
-      "prompt_tokens": 9835,
-      "completion_tokens": 8739,
-      "total_tokens": 18574,
-      "cost": 0
-    },
-    "finish_reason": "stop"
-  }
-}
-```
-
-### 10.3 Example: Generate a Plan from Sample Files
-
-Run this from the repository root while the backend is running:
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/plan/generate-from-files" \
-  -F "old_file=@backend/samples/p2p_baseline.bpmn" \
-  -F "new_file=@backend/samples/p2p_with_budget_approval.bpmn"
-```
-
-### 10.4 Example: Compare Two BPMN Files
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/bpmn/diff-files" \
-  -F "old_file=@backend/samples/o2c_baseline.bpmn" \
-  -F "new_file=@backend/samples/o2c_with_credit_check.bpmn"
-```
-
-### 10.5 Example: Search the RAG Index
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/rag/search" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "maker checker purchase request approval",
-    "layer": "backend",
-    "top_k": 5
-  }'
-```
-
----
-
-## 11. RAG Design
+## 9. RAG Design
 
 The current implementation uses **sparse lexical retrieval with BM25**. It does not use embeddings, a vector database, FAISS, or a reranker.
 
-### 11.1 Retrieval Parameters
+### 9.1 Repository Indexing
 
-- BM25 parameters: `k1 = 1.5`, `b = 0.75`
-- Default top-k per layer: `2`
-- Metadata filters: `layer`, `domain`, `bpmn_ids`
-- Score boost: `+50` when a BPMN ID matches, `+10` when the domain matches
-- CSS search query adds the terms `status badge button alert color`
+`CodebaseIndexer` scans the target repository and creates chunks for four layers:
 
-### 11.2 Index Snapshot
+| Layer | Included sources |
+|---|---|
+| `docs` | `.md`, `.txt`, `.rst` files |
+| `backend` | `.go`, `.py`, `.php`, `.java`, `.kt`, `.rb`, `.rs`, `.cs`, `.sql`, `.prisma`, `.graphql` |
+| `frontend` | `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, and JS/TS files classified by path |
+| `css` | `.css`, `.scss`, `.sass`, `.less` |
 
-| Layer | Chunks | Main Sources |
-|---|---:|---|
-| `docs` | 172 | `docs/*.md` |
-| `backend` | 86 | Go files in `backend/internal`, SQL migrations |
-| `frontend` | 29 | TS/TSX files in selected frontend directories |
-| `css` | 21 | CSS files under `frontend/` |
-| **Total** | **308** | **101 source files** |
+Exclusions:
 
-Domain distribution:
+- hidden files and directories,
+- `.git`, `node_modules`, `vendor`, `dist`, `build`, `.next`, `.nuxt`, `__pycache__`, virtual environments, `coverage`, `target`, `bin`, `obj`,
+- test files (`*_test.go`, `*.test.ts`, `*.test.tsx`, `*.spec.ts`),
+- minified JS/CSS and lockfiles,
+- files larger than 200 KB.
 
-- `general`: 174
-- `auth`: 34
-- `purchasing`: 27
-- `sales`: 22
-- `inventory`: 14
-- `finance`: 6
-- `masterdata`: 7
-- `reporting`: 3
-- `styling`: 21
+### 9.2 Chunking and Metadata
 
-### 11.3 Exclusions
+- Markdown and text documents are split by headings.
+- SQL files are split by `CREATE TABLE` / `ALTER TABLE` blocks.
+- Source files up to 300 lines are indexed as one chunk.
+- Larger source files are split into 220-line windows with a 180-line step.
+- A special parser handles `PROCESS-MAPPING.md` tables and extracts BPMN trace IDs.
 
-The indexer does not include:
+Each chunk stores:
 
-- test files
-- `node_modules`
-- `.next`
-- e2e directories
-- `api/openapi.yaml`
-- BPMN sample files
-- config or environment files
-- runtime database contents
-- git history
+- `id`
+- `content`
+- `source_path`
+- `layer`
+- `type`
+- `domain`
+- `bpmn_ids`
+- optional metadata
+- optional retrieval `score`
 
-### 11.4 Observation from Sample Runs
+Domains are inferred from repository paths such as `internal/<module>`, `features/<module>`, or `modules/<module>`, with a fallback to the filename stem or `general`.
 
-For the P2P and O2C scenarios, retrieval returned:
+The index is persisted to `backend/data/rag_index.json` (or `RAG_DATA_DIR/rag_index.json`).
 
-- 7 chunks total
-- 5 unique sources
-- 4 documentation chunks
-- 2 CSS chunks
-- 1 backend chunk
-- 0 frontend chunks
-- 2 duplicate documentation chunks
+### 9.3 Retrieval
 
-This is a known retrieval-quality limitation. The current BM25 setup is useful as a baseline, but it needs hybrid retrieval and deduplication before being treated as production-grade grounding.
+`BPMNContextRetriever` builds a query from:
 
----
+- added, removed, and modified node IDs and names,
+- lanes and annotations,
+- `calledElement` references,
+- sequence flow names and conditions,
+- an inferred primary domain.
 
-## 12. LLM Providers
+Retrieval parameters:
 
-The LLM layer is implemented as a factory in `backend/app/core/llm.py`.
+- BM25: `k1 = 1.5`, `b = 0.75`.
+- Default `top_k_per_layer = 8`.
+- Per-layer requests: backend up to 10, frontend up to 8, CSS 4, docs up to 8.
+- Score boosts: `+50` when a BPMN ID matches, `+10` when the domain matches.
+- Retrieved content is truncated per layer before being inserted into the prompt (300 lines backend, 220 frontend, 60 CSS, 120 docs).
+- In `multi_rag`, the Codebase Researcher reads up to five additional files directly from disk, with a 300-line limit per file.
 
-| Provider | Client | Notes |
-|---|---|---|
-| OpenRouter | `ChatOpenAI` with a custom base URL | Supports OpenAI-compatible models and returns usage/cost metadata |
-| OpenAI | `ChatOpenAI` | Uses `OPENAI_API_KEY` |
-| Google Gemini | `ChatGoogleGenerativeAI` | Includes a fallback chain for certain Gemini models |
-| Groq | `ChatGroq`, with an OpenAI-compatible fallback | Uses `GROQ_API_KEY` |
-| Ollama | `ChatOllama` or OpenAI-compatible endpoint | Local models through `OLLAMA_BASE_URL` |
+### 9.4 Persistence and Limits
 
-Provider selection is controlled by `LLM_PROVIDER`. There is no native DeepSeek SDK in the repository; DeepSeek models can be used through OpenRouter if available in the account.
-
-The OpenRouter path also sends:
-
-- `HTTP-Referer: http://localhost:5173`
-- `X-Title: ERP Agentic Planner`
-- an optional reasoning budget via `OPENROUTER_REASONING_MAX_TOKENS`
+- The RAG store loads the JSON index on startup and reports statistics through `/rag/status`.
+- Indexing replaces the active index; only one repository is active at a time.
+- The committed index is a snapshot. Re-index after switching repositories or pulling significant code changes.
+- Retrieval is lexical only: no semantic embeddings, hybrid search, deduplication, or reranking.
 
 ---
 
-## 13. Validation Snapshot
+## 10. Known Limitations
 
-The following numbers come from two manual end-to-end runs on the bundled P2P and O2C samples. They are **preliminary**, use a small sample size (`n = 2`), and are not a formal benchmark.
-
-| Metric | P2P | O2C | Average |
-|---|---:|---:|---:|
-| Task completion | 1/1 | 1/1 | 2/2 |
-| Required plan sections | 6/6 | 6/6 | 100% |
-| Delta traceability | 7/8 (88%) | 9/9 (100%) | 94% |
-| Existing path references | 2/13 (15%) | 3/11 (27%) | 21% |
-| Output size | 24,735 chars | 29,828 chars | ±27,282 chars |
-| Prompt tokens | 9,835 | 9,816 | 9,826 |
-| Completion tokens | 8,739 | 10,660 | 9,700 |
-| Total tokens | 18,574 | 20,476 | 19,525 |
-| Latency | 84.76 s | 150.18 s | 117.47 s |
-| Cost | $0.00 | $0.00 | $0.00 |
-
-Additional observations:
-
-- BPMN diff latency: 1.4–1.8 ms.
-- RAG retrieval latency: 0.4–0.5 ms.
-- Manual RAG precision@7 estimate: 5/7 relevant chunks.
-- Internal groundedness estimate: approximately 68%, with path-level grounding much weaker than constraint-level grounding.
-
-The largest quality gap is path hallucination. In the P2P run, only 2 of 13 referenced paths existed; the model invented directories such as `application/command/` and files such as `domain/entity.go`.
-
----
-
-## 14. Known Limitations
-
-- **Not a multi-agent system yet.** The current flow is a single-shot orchestration pipeline.
-- **No automated evaluation harness.** The repository does not include test suites, benchmarks, or CI quality gates.
-- **Sparse retrieval only.** BM25 is used without embeddings, hybrid search, or a reranker.
-- **Retrieval coverage is uneven.** Sample runs retrieved zero frontend chunks and included duplicate documentation chunks.
-- **Path grounding is weak.** The model may invent files or directories even when the prompt forbids it.
-- **No structured output schema.** Plans are free-form Markdown rather than validated JSON.
-- **Long generation latency.** A plan can take 85–150 seconds with the current reasoning model.
+- **MVP scope.** The project is not production-ready and has no automated test suite, benchmark, or CI quality gate.
+- **Sparse retrieval only.** BM25 is used without embeddings, hybrid search, or a reranker. Duplicate or low-signal chunks can appear in the context.
+- **Path grounding is not guaranteed.** The model may still invent files or directories. Review generated paths and symbols before implementation.
+- **Long generation latency.** `single_rag` uses one LLM call; `multi_rag` uses at least four, plus revisions. Complex plans can take a long time.
+- **One active index.** Switching target repositories requires re-indexing. Plans generated against a stale index may reference the wrong codebase.
+- **Multi-plan aggregation.** The top-level `plan_markdown` mirrors only the first change unit. Consumers must inspect `plans[]` for all changes.
+- **Limited upload endpoint.** `/plan/generate-from-files` does not accept `mode`, `max_revisions`, or `target_repo_path`; use the JSON endpoint for full control.
+- **Markdown-first output.** Plans are Markdown. The execution spec is derived from the Markdown and is not a fully validated plan schema.
 - **No persistent memory or run history.** Each request is independent.
 - **No authentication or rate limiting.** The API is intended for local development and research use.
-- **Configuration drift.** The root scaffold, backend example, and local environment may point to different providers/models.
-- **Legacy duplicate scaffold.** The root `app/` directory is an older scaffold; the canonical backend is `backend/app`.
-- **Misleading class name.** `RAGVectorStore` is a BM25 inverted index, not a vector store.
-- **Index status bug.** Loading the JSON index resets `last_indexed_at` to the current time.
+- **Sample BPMN files are not bundled.** The sample endpoints return empty XML until files are placed in `backend/samples/`.
+- **Ollama dependency caveat.** The best Ollama path uses `langchain-ollama`, which is not listed in `requirements.txt`.
 
 ---
 
-## 15. Roadmap
+## 11. Roadmap
 
-1. **Planning Output Evaluation Module**  
-   Add a benchmark-driven evaluation layer with deterministic validators for paths, symbols, migrations, status enums, SQL up/down, and CSS tokens. Track groundedness, path accuracy, delta traceability, latency, token usage, and cost, then integrate the checks into CI.
+1. **Evaluation and quality gates**
+   Add a benchmark-driven evaluation layer with deterministic validators for paths, symbols, migrations, status enums, SQL up/down pairs, and CSS tokens. Track groundedness, delta traceability, latency, token usage, and cost in CI.
 
-2. **Anti-Hallucination Prompt & Guardrails**  
-   Require citation-first generation, return `INSUFFICIENT_CONTEXT` when evidence is missing, and separate observed facts from proposed changes. Add a pre-generation context check, a post-generation validator, and a bounded auto-repair loop.
+2. **Anti-hallucination guardrails**
+   Move beyond the multi-agent reviewer with citation-first generation, an explicit `INSUFFICIENT_CONTEXT` response when evidence is missing, a pre-generation context check, a post-generation validator, and a bounded auto-repair loop.
 
-3. **Three Agent Setups**  
-   Implement single-agent, multi-agent, and multi-agent + RAG configurations in one codebase with a shared `AgentState`, tool registry, prompts, validator, and LangGraph runtime. The current pipeline will serve as the control baseline.
+3. **Hybrid retrieval**
+   Combine BM25 with embeddings, add deduplication and reranking, and improve coverage for frontend and CSS context.
 
-4. **Transparent Thinking & RAG Provenance UI**  
-   Add an agent trace timeline and evidence panel showing retrieval events, chunk sources, BM25 scores, tool calls, handoffs, validations, and repairs. Use inline citation badges and provenance labels such as “Retrieved from RAG,” “Observed via tool,” and “Model inference.”
+4. **Production hardening**
+   Add authentication, rate limiting, asynchronous job execution for long plans, persistent run history, and deployment configuration.
+
+5. **Automated tests and fixtures**
+   Add pytest coverage for parsing, diffing, change-unit splitting, retrieval, and API contracts, plus a small set of bundled BPMN fixtures for reproducible end-to-end runs.
 
 ---
 
-## 16. Troubleshooting
+## 12. Troubleshooting
 
 | Symptom | Likely Cause | Fix |
 |---|---|---|
-| `Target codebase directory not found` | `SIMPLE_ERP_PATH` is missing or wrong | Set an absolute path in `backend/.env` |
+| `Target codebase directory not found` | `SIMPLE_ERP_PATH` is missing or wrong | Set an absolute path in `backend/.env` or pass `target_repo_path` |
+| `NVIDIA_API_KEY is not set` | The default NVIDIA provider has no key | Add `NVIDIA_API_KEY` or switch `LLM_PROVIDER` |
 | `OPENROUTER_API_KEY is not set` | Provider key is missing | Add the key to `backend/.env` |
 | LLM returns 0 characters | Reasoning tokens consumed the completion budget | Increase `LLM_MAX_TOKENS` or `OPENROUTER_REASONING_MAX_TOKENS` |
 | HTTP 429 or 503 from provider | Rate limit or provider outage | Switch provider/model or retry later |
-| `RAG index is empty` | Index has not been built | Call `POST /api/v1/rag/index` |
+| `RAG index is empty` | The index has not been built | Call `POST /api/v1/rag/index` |
+| Index points to the wrong repository | The active index is a previous snapshot | Re-index with `repo_path` and check `GET /api/v1/rag/status` |
+| `No BPMN differences detected` | Baseline and target are identical | Modify the target BPMN before generating a plan |
 | `Invalid BPMN XML` | XML is malformed or not well-formed | Validate the BPMN file before uploading |
+| BPMN preview is empty | The XML has no BPMN DI shape coordinates | Check the BPMN diagram data; the planner can still parse semantic elements |
 | CORS error in the browser | Frontend origin is not allowed | Add the origin to `CORS_ORIGINS` |
-| Frontend cannot reach API | Backend is not running on port 8000 | Start Uvicorn on port 8000 and check the Vite proxy |
-| Plan references non-existent files | Known grounding limitation | Treat the plan as a draft and validate paths before implementation |
+| Frontend cannot reach the API | Backend is not running on port 8000 | Start Uvicorn on port 8000 and check the Vite proxy |
+| Sample endpoint returns empty XML | `backend/samples/` files are missing | Add the sample BPMN files or use the repository BPMN picker |
+| Ollama import error | `langchain-ollama` is not installed | Install `langchain-ollama` or rely on the community/OpenAI-compatible fallback |
+| Mode is ignored by file upload | `/plan/generate-from-files` uses the default mode | Use `POST /plan/generate` with a JSON body to select `mode` |
+| Plan references non-existent files | Grounding limitation | Treat the plan as a draft; prefer `multi_rag` and validate paths before implementation |
 
 ---
 
-## 17. Acknowledgements
+## 13. Acknowledgements
 
-- **Simple-ERP** is used as the indexed codebase and sample knowledge source.
-- The backend is built with **FastAPI**, **Pydantic**, and **LangChain**.
-- The optional client uses **React**, **Vite**, **Tailwind CSS**, and **PrismJS**.
+- **simple-cuti** and **Simple-ERP** are the default example repositories used for local indexing and manual validation.
+- The backend is built with **FastAPI**, **Pydantic**, **LangChain**, and **LangGraph**.
+- The frontend uses **React**, **Vite**, **Tailwind CSS**, **PrismJS**, and **lucide-react**.
 - BPMN processing uses Python's standard-library XML parser.
