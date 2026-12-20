@@ -4,7 +4,7 @@ BPMN-driven engineering plan generator for ERP codebases.
 
 The project compares a baseline and a target BPMN 2.0 process model, computes a deterministic semantic delta, splits the changes into focused change units, retrieves relevant codebase context, and asks an LLM to produce an implementation plan covering database migrations, backend services, and frontend changes.
 
-> **Status:** MVP (`v0.1.0`). All three planning setups are implemented, including a LangGraph multi-agent workflow. Automated evaluation, hybrid retrieval, and production hardening are not yet implemented.
+> **Status:** MVP (`v0.2.0`). All three planning setups (`single_no_rag`, `single_rag`, `multi_rag`), the clean-baseline L1–L3 evaluation suite ([`evaluation/`](evaluation/README.md)), and publication figures ([`figures/`](figures/)) are implemented.
 
 ---
 
@@ -803,6 +803,25 @@ erp-agentic-planner/
 │   ├── tailwind.config.ts
 │   ├── tsconfig.json
 │   └── vite.config.ts
+├── evaluation/
+│   ├── evaluate_plan.py
+│   ├── evaluate_retrieval.py
+│   ├── plan_to_template.py
+│   ├── run_baselines.py
+│   ├── run_case_benchmark.py
+│   ├── run_multi_rag.py
+│   ├── ground_truth/
+│   ├── scenarios/
+│   │   ├── single_no_rag/
+│   │   ├── single_rag/
+│   │   └── multi_rag/
+│   ├── retrieval/
+│   ├── meta/
+│   └── README.md
+├── figures/
+│   ├── fig1_plan_evaluation.*
+│   ├── fig2_retrieval_comparison.*
+│   └── fig3_crosscase_comparison.*
 └── README.md
 ```
 
@@ -917,8 +936,8 @@ Retrieval parameters:
 
 ## 11. Roadmap
 
-1. **Evaluation and quality gates**
-   Add a benchmark-driven evaluation layer with deterministic validators for paths, symbols, migrations, status enums, SQL up/down pairs, and CSS tokens. Track groundedness, delta traceability, latency, token usage, and cost in CI.
+1. **Evaluation and quality gates (Implemented for L1–L3; CI integration pending)**
+   Benchmark-driven evaluation (`evaluation/evaluate_plan.py` and `evaluation/evaluate_retrieval.py`) is implemented with deterministic validators for paths, symbols, migrations, invariants, and retrieval metrics across L1–L3 clean baselines. Next step is tracking latency, token usage, and regression gates in CI.
 
 2. **Anti-hallucination guardrails**
    Move beyond the multi-agent reviewer with citation-first generation, an explicit `INSUFFICIENT_CONTEXT` response when evidence is missing, a pre-generation context check, a post-generation validator, and a bounded auto-repair loop.

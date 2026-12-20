@@ -1,45 +1,68 @@
-# Deterministic Planner Evaluation Toolkit
+# Evaluation & Benchmark Suite (L1–L3)
 
-Toolkit ini mengukur kualitas hasil generate plan dari `erp-agentic-planner` secara **100% deterministik (tanpa LLM-as-a-judge)** dengan membandingkannya terhadap **Ground Truth** yang dihasilkan oleh **Frontier Agent** setelah benar-benar mengimplementasikan BPMN menjadi fitur nyata di repository target.
+Toolkit evaluasi **weight-free** untuk mengukur kualitas *engineering plan* dan *RAG retrieval* dari `erp-agentic-planner` terhadap implementasi *ground truth* yang terverifikasi oleh *automated tests* (`go test` dan `vitest`/`tsc`) pada repositori target `Simple-Cuti`.
 
-## Komponen
+## Struktur Folder
 
-1. **`template_schema.json`** — Schema JSON kanonik yang dipakai bersama.
-2. **`frontier_agent_prompt.md`** — Prompt siap pakai untuk diberikan ke Frontier Agent setiap kali mengimplementasikan BPMN menjadi fitur, agar selain menulis kode ia juga menghasilkan `ground_truth.json`.
-3. **`plan_to_template.py`** — Converter deterministik yang mem-parsing output baku 10-section Markdown dari planner menjadi JSON kanonik yang identik.
-4. **`evaluate_plan.py`** — Comparator & scorer deterministik (`0–100`) dengan metrik Precision, Recall, F1, dan cek invarian engineering (`single_transaction_atomic`, `new_entity_initialized`, `has_read_display_symmetry`).
-
-## Cara Pakai
-
-### 1. Buat Ground Truth dengan Frontier Agent
-Kirim file BPMN + isi prompt dari `frontier_agent_prompt.md` ke Frontier Agent. Simpan JSON yang dihasilkan sebagai `ground_truth.json`.
-
-### 2. (Opsional) Inspect Hasil Konversi Planner Markdown
-```bash
-python3 backend/evaluation/plan_to_template.py path/to/plan.md -o predicted.json
+```text
+evaluation/
+├── evaluate_plan.py          # Evaluator plan 3 skenario (Macro-F1, File Hallucination, Invariants, Patch Applicability)
+├── evaluate_retrieval.py     # Evaluator RAG retrieval 2 skenario (MAP, Recall, Graded NDCG, MRR, Noise, Full-Visibility)
+├── plan_to_template.py       # Parser deterministik Markdown plan -> manifest JSON
+├── run_baselines.py          # Runner Single No-RAG & Single + RAG (L1)
+├── run_multi_rag.py          # Runner Multi-Agent + RAG (L1)
+├── run_case_benchmark.py     # Runner 3 skenario clean-baseline untuk L2 & L3
+├── ground_truth/             # Schema ground truth, retrieval GT, index baseline bersih, dan BPMN pairs (L1-L3)
+├── scenarios/                # Output plan (.md) & hasil evaluasi hybrid (.json) per skenario
+│   ├── single_no_rag/
+│   ├── single_rag/
+│   └── multi_rag/
+├── retrieval/                # Hasil evaluasi retrieval JSON untuk L1, L2, dan L3
+└── meta/                     # Log latensi, model, revisi, dan inspected_files per run
 ```
 
-### 3. Jalankan Evaluasi Deterministik
-Langsung dari file Markdown plan:
+## Cara Menjalankan
+
+### 1. Evaluasi End-to-End Plan (`evaluate_plan.py`)
+Mode **Hybrid Semantic** (`--llm-match`, `temperature=0` untuk pencocokan nama simbol/API 1-to-1, sementara file, database, dan invariants tetap 100% deterministik):
 ```bash
-python3 backend/evaluation/evaluate_plan.py \
-  --ground-truth path/to/ground_truth.json \
-  --plan path/to/plan.md
+python3 evaluation/evaluate_plan.py \
+  --ground-truth evaluation/ground_truth/agent_schema_verified.json \
+  --plan evaluation/scenarios/multi_rag/planning_multi_agent.md \
+  --rag-index backend/data/rag_index.json \
+  --llm-match --format json
 ```
 
-Atau output JSON mentah untuk agregasi benchmark:
+Untuk **L2** atau **L3**, arahkan `--rag-index` ke baseline bersih masing-masing (`evaluation/ground_truth/rag_index_l2_baseline.json` atau `rag_index_l3_baseline.json`).
+
+### 2. Evaluasi RAG Retrieval (`evaluate_retrieval.py`)
+Membandingkan `Single + RAG` (BM25) vs. `Multi-Agent + RAG` (+Codebase Researcher):
 ```bash
-python3 backend/evaluation/evaluate_plan.py \
-  --ground-truth path/to/ground_truth.json \
-  --plan path/to/plan.md \
+python3 evaluation/evaluate_retrieval.py \
+  --rag-index evaluation/ground_truth/rag_index_l2_baseline.json \
+  --ground-truth evaluation/ground_truth/retrieval_ground_truth_l2_notifications.json \
+  --old-bpmn evaluation/ground_truth/bpmn_cases/l2-permintaan-cuti.bpmn \
+  --new-bpmn evaluation/ground_truth/bpmn_cases/l2-permintaan-cuti-v2.bpmn \
   --format json
 ```
+Tambahkan `--offline` jika hanya ingin mengevaluasi BM25 tanpa memanggil LLM untuk `Codebase Researcher`.
 
-### 4. Mode Hybrid Semantic (`--llm-match`)
-Untuk mencocokkan perbedaan ejaan pada item yang penamaannya bebas (`api.endpoints`, `api.error_codes`, `code_symbols`) dengan LLM (`temperature=0`, membaca konfigurasi dari `backend/.env`), sambil tetap menjaga `plan_status`, `files_changed`, `database`, dan `invariants` 100% deterministik:
+### 3. Menjalankan Benchmark Clean-Baseline L2 & L3
 ```bash
-python3 backend/evaluation/evaluate_plan.py \
-  --ground-truth backend/evaluation/agent_schema.json \
-  --plan path/to/plan.md \
-  --llm-match
+python3 evaluation/run_case_benchmark.py --case l2
+python3 evaluation/run_case_benchmark.py --case l3
 ```
+
+## Ringkasan Hasil Evaluasi (Clean Baselines, Hybrid Semantic)
+
+| Kasus | Skenario | Macro-Avg F1 | File Halluc. Rate ($\downarrow$) | Invariants | Patch App. |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **L1** (Quota Deduction) | Single No-RAG | `0.2963` | `1.0000` (3/3) | `1/3` | `0.0000` |
+| **L1** (Quota Deduction) | Single + RAG | `0.7403` | `0.0000` (0/8) | `2/3` | `0.0000` |
+| **L1** (Quota Deduction) | Multi-Agent + RAG | `0.7688` | `0.0000` (0/9) | `2/3` | `0.0000` |
+| **L2** (Notifications) | Single No-RAG | `0.2761` | `1.0000` (5/5) | `2/3` | `0.0000` |
+| **L2** (Notifications) | Single + RAG | `0.3968` | `0.1429` (1/7) | `3/3` | `0.0000` |
+| **L2** (Notifications) | Multi-Agent + RAG | `0.3047` | `0.0000` (0/3) | `1/3` | `0.0909` |
+| **L3** (Quota Check) | Single No-RAG | `0.5185` | `1.0000` (6/6) | `3/3` | `0.0000` |
+| **L3** (Quota Check) | Single + RAG | `0.5556` | `0.0000` | `3/3` | `0.0000` |
+| **L3** (Quota Check) | Multi-Agent + RAG | `0.5556` | `0.0000` | `3/3` | `0.0000` |
