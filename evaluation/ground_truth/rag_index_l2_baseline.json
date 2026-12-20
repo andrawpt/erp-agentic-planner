@@ -1,0 +1,366 @@
+{
+  "avg_doc_len": 236.58620689655172,
+  "chunks": [
+    {
+      "id": "chunk:1:README.md",
+      "content": "# Simple Cuti\n\nA small leave-request app with exactly one business process. It exists to test the BPMN Change\nPlanner on something you can read in one sitting: one BPMN that follows the TA-BPMN profile, and\nabout twenty source files whose every line belongs to that process.\n\nThe process is drawn level by level, L0 to L3, in [docs/bpmn/](docs/bpmn/README.md).\n\n## Layout\n\n```\ndocs/bpmn/               BPMN per level: level-0/ for the whole app, pengajuan-cuti/level-1..3/ for the domain\nbackend/                 Go 1.26, net/http, PostgreSQL via pgx\n  cmd/api/               server; applies pending migrations at start\n  internal/leave/        domain (rules) \u2192 application (use cases) \u2192 adapter/http, adapter/postgres\n  migrations/            SQL, applied in name order\nfrontend/                Next.js 16, React 19\n  app/cuti/              the only screen\n  features/leave/        form (LV-001), review panel (LV-002), list, styles\n  lib/api.ts             calls to /api/v1\n```\n\n## Run it\n\nNeeds Docker, Go 1.26 and Node 22 with pnpm.\n\n```sh\ncp .env.example .env            # set POSTGRES_PASSWORD\ndocker compose up -d db\n\ncd backend\nDATABASE_URL=\"postgres://postgres:<password>@127.0.0.1:55433/cuti?sslmode=disable\" go run ./cmd/api\n\ncd frontend                     # second terminal\npnpm install\npnpm dev                        # http://127.0.0.1:3100\n```\n\nThe API listens on `127.0.0.1:8080` (set `ADDR` to change it). The frontend forwards `/api` there;\nfor another address set `API_ORIGIN` before `pnpm dev` or `pnpm build`, because Next.js reads it\nwhen it builds its rewrites, not when the server starts.\n\n**There is no login.** \"Masuk sebagai\" at the top of the page picks who you act as, and the\nbrowser sends that id in `X-Actor-Id`. The three people come from\n`backend/migrations/000002_demo_employees.up.sql`: Rina and Dimas (employees) and Budi (manager).\nThis is fine for a local demo and wrong anywhere else.\n\n## Checks\n\n```sh\ncd backend && go vet ./... && go test ./...\n# the Postgres store tests run only against an empty throwaway database:\nTEST_DATABASE_URL=\"postgres://postgres:<password>@127.0.0.1:55433/cuti_test?sslmode=disable\" go test ./...\n\ncd frontend && pnpm typecheck && pnpm test && pnpm build\n```\n",
+      "source_path": "README.md",
+      "layer": "docs",
+      "type": "md",
+      "domain": "readme",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-002"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:2:backend/cmd/api/main.go",
+      "content": "// Command api serves the Simple Cuti API and applies pending migrations first.\npackage main\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"log/slog\"\n\t\"net/http\"\n\t\"os\"\n\t\"os/signal\"\n\t\"syscall\"\n\t\"time\"\n\n\t\"github.com/jackc/pgx/v5/pgxpool\"\n\n\tleavehttp \"github.com/simple-cuti/backend/internal/leave/adapter/http\"\n\t\"github.com/simple-cuti/backend/internal/leave/adapter/postgres\"\n\t\"github.com/simple-cuti/backend/internal/leave/application\"\n\t\"github.com/simple-cuti/backend/internal/platform\"\n)\n\nfunc main() {\n\tif err := run(); err != nil {\n\t\tslog.Error(\"api stopped\", \"error\", err)\n\t\tos.Exit(1)\n\t}\n}\n\nfunc run() error {\n\tdsn := os.Getenv(\"DATABASE_URL\")\n\tif dsn == \"\" {\n\t\treturn errors.New(\"DATABASE_URL is not set\")\n\t}\n\taddr := env(\"ADDR\", \"127.0.0.1:8080\")\n\tmigrations := env(\"MIGRATIONS_DIR\", \"migrations\")\n\n\tctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\n\tdefer stop()\n\n\tpool, err := pgxpool.New(ctx, dsn)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer pool.Close()\n\tif err := platform.Migrate(ctx, pool, os.DirFS(migrations)); err != nil {\n\t\treturn err\n\t}\n\n\tmux := http.NewServeMux()\n\tleavehttp.Handler{Service: application.Service{Store: postgres.Store{Pool: pool}, Now: time.Now}}.Register(mux)\n\tserver := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}\n\n\tgo func() {\n\t\t<-ctx.Done()\n\t\tshutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\t\tdefer cancel()\n\t\t_ = server.Shutdown(shutdown)\n\t}()\n\tslog.Info(\"api listening\", \"addr\", addr)\n\tif err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {\n\t\treturn err\n\t}\n\treturn nil\n}\n\nfunc env(key, fallback string) string {\n\tif v := os.Getenv(key); v != \"\" {\n\t\treturn v\n\t}\n\treturn fallback\n}\n",
+      "source_path": "backend/cmd/api/main.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:3:backend/internal/leave/adapter/http/handler.go",
+      "content": "// Package http exposes the leave-request use cases under /api/v1.\npackage http\n\nimport (\n\t\"encoding/json\"\n\t\"errors\"\n\t\"log/slog\"\n\t\"net/http\"\n\t\"strconv\"\n\n\t\"github.com/simple-cuti/backend/internal/leave/application\"\n\t\"github.com/simple-cuti/backend/internal/leave/domain\"\n)\n\n// ActorHeader names the acting employee. This demo has no login: the frontend\n// lets you pick who you are. Do not deploy it as is.\nconst ActorHeader = \"X-Actor-Id\"\n\nconst maxBody = 16 << 10\n\ntype Handler struct{ Service application.Service }\n\nfunc (h Handler) Register(mux *http.ServeMux) {\n\tmux.HandleFunc(\"GET /api/v1/employees\", h.employees)\n\tmux.HandleFunc(\"GET /api/v1/leave-requests\", h.list)\n\tmux.HandleFunc(\"GET /api/v1/leave-quotas\", h.quotas)\n\tmux.HandleFunc(\"POST /api/v1/leave-requests\", h.submit)               // LV-001\n\tmux.HandleFunc(\"POST /api/v1/leave-requests/{id}/approve\", h.approve) // LV-002 -> LV-003\n\tmux.HandleFunc(\"POST /api/v1/leave-requests/{id}/reject\", h.reject)   // LV-002 -> LV-004\n}\n\nfunc (h Handler) employees(w http.ResponseWriter, r *http.Request) {\n\tlist, err := h.Service.Employees(r.Context())\n\tif err != nil {\n\t\tfail(w, r, err)\n\t\treturn\n\t}\n\trespond(w, http.StatusOK, map[string]any{\"data\": list})\n}\n\nfunc (h Handler) list(w http.ResponseWriter, r *http.Request) {\n\tlist, err := h.Service.List(r.Context(), actor(r))\n\tif err != nil {\n\t\tfail(w, r, err)\n\t\treturn\n\t}\n\trespond(w, http.StatusOK, map[string]any{\"data\": list})\n}\n\nfunc (h Handler) quotas(w http.ResponseWriter, r *http.Request) {\n\tyear := 0\n\tif raw := r.URL.Query().Get(\"year\"); raw != \"\" {\n\t\tparsed, err := strconv.Atoi(raw)\n\t\tif err != nil || parsed < 2000 {\n\t\t\trespond(w, http.StatusBadRequest, problem{\"BAD_REQUEST\", \"Parameter tahun tidak valid.\"})\n\t\t\treturn\n\t\t}\n\t\tyear = parsed\n\t}\n\tlist, err := h.Service.Quotas(r.Context(), actor(r), year)\n\tif err != nil {\n\t\tfail(w, r, err)\n\t\treturn\n\t}\n\trespond(w, http.StatusOK, map[string]any{\"data\": list})\n}\n\n\nfunc (h Handler) submit(w http.ResponseWriter, r *http.Request) {\n\tvar in application.SubmitInput\n\tif !decode(w, r, &in) {\n\t\treturn\n\t}\n\tcreated, err := h.Service.Submit(r.Context(), actor(r), in)\n\tif err != nil {\n\t\tfail(w, r, err)\n\t\treturn\n\t}\n\trespond(w, http.StatusCreated, map[string]any{\"data\": created})\n}\n\ntype reviewInput struct {\n\tNote string `json:\"note\"`\n}\n\nfunc (h Handler) approve(w http.ResponseWriter, r *http.Request) {\n\th.review(w, r, domain.DecisionApprove)\n}\n\nfunc (h Handler) reject(w http.ResponseWriter, r *http.Request) {\n\th.review(w, r, domain.DecisionReject)\n}\n\nfunc (h Handler) review(w http.ResponseWriter, r *http.Request, decision domain.Decision) {\n\tvar in reviewInput\n\tif !decode(w, r, &in) {\n\t\treturn\n\t}\n\tdecided, err := h.Service.Review(r.Context(), actor(r), r.PathValue(\"id\"), decision, in.Note)\n\tif err != nil {\n\t\tfail(w, r, err)\n\t\treturn\n\t}\n\trespond(w, http.StatusOK, map[string]any{\"data\": decided})\n}\n\nfunc actor(r *http.Request) string { return r.Header.Get(ActorHeader) }\n\nfunc decode(w http.ResponseWriter, r *http.Request, v any) bool {\n\td := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))\n\td.DisallowUnknownFields()\n\tif err := d.Decode(v); err != nil {\n\t\trespond(w, http.StatusBadRequest, problem{\"BAD_REQUEST\", \"Data yang dikirim tidak valid.\"})\n\t\treturn false\n\t}\n\treturn true\n}\n\ntype problem struct {\n\tCode    string `json:\"code\"`\n\tMessage string `json:\"message\"`\n}\n\ntype failure struct {\n\terr    error\n\tstatus int\n\tproblem\n}\n\nvar failures = []failure{\n\t{domain.ErrForbidden, http.StatusForbidden, problem{\"FORBIDDEN\", \"Anda tidak berhak melakukan ini.\"}},\n\t{domain.ErrSelfReview, http.StatusForbidden, problem{\"SELF_REVIEW\", \"Atasan tidak dapat meninjau permintaannya sendiri.\"}},\n\t{domain.ErrNotFound, http.StatusNotFound, problem{\"NOT_FOUND\", \"Permintaan cuti tidak ditemukan.\"}},\n\t{application.ErrBadDate, http.StatusUnprocessableEntity, problem{\"BAD_DATE\", \"Tanggal harus berformat YYYY-MM-DD.\"}},\n\t{domain.ErrInvalidDates, http.StatusUnprocessableEntity, problem{\"INVALID_DATES\", \"Tanggal selesai tidak boleh sebelum tanggal mulai.\"}},\n\t{domain.ErrTooLong, http.StatusUnprocessableEntity, problem{\"TOO_LONG\", \"Cuti paling lama 30 hari dalam satu pengajuan.\"}},\n\t{domain.ErrReasonRequired, http.StatusUnprocessableEntity, problem{\"REASON_REQUIRED\", \"Alasan cuti wajib diisi.\"}},\n\t{domain.ErrReasonTooLong, http.StatusUnprocessableEntity, problem{\"REASON_TOO_LONG\", \"Alasan cuti paling banyak 500 karakter.\"}},\n\t{domain.ErrNoteRequired, http.StatusUnprocessableEntity, problem{\"NOTE_REQUIRED\", \"Tuliskan alasan penolakan.\"}},\n\t{domain.ErrUnknownDecision, http.StatusUnprocessableEntity, problem{\"UNKNOWN_DECISION\", \"Keputusan tidak dikenal.\"}},\n\t{domain.ErrNotPending, http.StatusConflict, problem{\"NOT_PENDING\", \"Permintaan ini sudah diputuskan.\"}},\n\t{domain.ErrConflict, http.StatusConflict, problem{\"CONFLICT\", \"Permintaan ini baru saja diputuskan orang lain. Muat ulang halaman.\"}},\n\t{domain.ErrInsufficientQuota, http.StatusUnprocessableEntity, problem{\"INSUFFICIENT_QUOTA\", \"Sisa kuota cuti tahunan tidak mencukupi. Persetujuan dibatalkan.\"}},\n}\n\nfunc fail(w http.ResponseWriter, r *http.Request, err error) {\n\tfor _, f := range failures {\n\t\tif errors.Is(err, f.err) {\n\t\t\trespond(w, f.status, f.problem)\n\t\t\treturn\n\t\t}\n\t}\n\tslog.ErrorContext(r.Context(), \"leave request failed\", \"method\", r.Method, \"path\", r.URL.Path, \"error\", err)\n\trespond(w, http.StatusInternalServerError, problem{\"INTERNAL\", \"Terjadi kesalahan di server.\"})\n}\n\nfunc respond(w http.ResponseWriter, status int, v any) {\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tw.WriteHeader(status)\n\t_ = json.NewEncoder(w).Encode(v)\n}\n",
+      "source_path": "backend/internal/leave/adapter/http/handler.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-002",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:4:backend/internal/leave/adapter/postgres/store.go",
+      "content": "// Package postgres stores leave requests in PostgreSQL.\npackage postgres\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"fmt\"\n\t\"time\"\n\n\t\"github.com/jackc/pgx/v5\"\n\t\"github.com/jackc/pgx/v5/pgxpool\"\n\n\t\"github.com/simple-cuti/backend/internal/leave/domain\"\n)\n\ntype Store struct{ Pool *pgxpool.Pool }\n\nconst selectRequest = `\nSELECT r.id::text, r.employee_id, e.name, r.start_date, r.end_date, r.days, r.reason, r.status,\n       COALESCE(r.reviewer_id, ''), r.review_note, r.created_at, r.decided_at\nFROM leave_requests r JOIN employees e ON e.id = r.employee_id`\n\nfunc (s Store) Employee(ctx context.Context, id string) (domain.Employee, error) {\n\tvar e domain.Employee\n\terr := s.Pool.QueryRow(ctx, `SELECT id, name, role FROM employees WHERE id = $1`, id).Scan(&e.ID, &e.Name, &e.Role)\n\tif errors.Is(err, pgx.ErrNoRows) {\n\t\treturn domain.Employee{}, domain.ErrNotFound\n\t}\n\treturn e, err\n}\n\nfunc (s Store) Employees(ctx context.Context) ([]domain.Employee, error) {\n\trows, err := s.Pool.Query(ctx, `SELECT id, name, role FROM employees ORDER BY name`)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Employee, error) {\n\t\tvar e domain.Employee\n\t\terr := row.Scan(&e.ID, &e.Name, &e.Role)\n\t\treturn e, err\n\t})\n}\n\nfunc (s Store) Requests(ctx context.Context, employeeID string) ([]domain.LeaveRequest, error) {\n\trows, err := s.Pool.Query(ctx, selectRequest+`\nWHERE $1 = '' OR r.employee_id = $1\nORDER BY r.created_at DESC`, employeeID)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.LeaveRequest, error) { return scan(row) })\n}\n\nfunc (s Store) Request(ctx context.Context, id string) (domain.LeaveRequest, error) {\n\treq, err := scan(s.Pool.QueryRow(ctx, selectRequest+` WHERE r.id::text = $1`, id))\n\tif errors.Is(err, pgx.ErrNoRows) {\n\t\treturn domain.LeaveRequest{}, domain.ErrNotFound\n\t}\n\treturn req, err\n}\n\n// Create is LV-001: ensures annual quota exists and writes the request and its event atomically.\nfunc (s Store) Create(ctx context.Context, req domain.LeaveRequest, trace string) (domain.LeaveRequest, error) {\n\tcreated := req\n\terr := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {\n\t\tyear := req.StartDate.Year()\n\t\tif err := ensureQuota(ctx, tx, req.EmployeeID, year, req.CreatedAt); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := tx.QueryRow(ctx, `\nINSERT INTO leave_requests (employee_id, start_date, end_date, days, reason, status, created_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nRETURNING id::text`,\n\t\t\treq.EmployeeID, req.StartDate, req.EndDate, req.Days, req.Reason, req.Status, req.CreatedAt,\n\t\t).Scan(&created.ID); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn event(ctx, tx, created.ID, req.EmployeeID, trace, req.Status, req)\n\t})\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, fmt.Errorf(\"create leave request: %w\", err)\n\t}\n\treturn created, nil\n}\n\n// SaveDecision is LV-003 / LV-004 plus Activity_01mudu8 (atomic quota deduction on approval).\n// The status guard keeps two managers from deciding the same request, and insufficient quota\n// rolls back the transaction so the request remains SUBMITTED.\nfunc (s Store) SaveDecision(ctx context.Context, req domain.LeaveRequest, trace string) error {\n\treturn pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {\n\t\tif req.Status == domain.StatusApproved {\n\t\t\tat := req.CreatedAt\n\t\t\tif req.DecidedAt != nil {\n\t\t\t\tat = *req.DecidedAt\n\t\t\t}\n\t\t\tyear := req.StartDate.Year()\n\t\t\tif err := ensureQuota(ctx, tx, req.EmployeeID, year, at); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tqTag, err := tx.Exec(ctx, `\nUPDATE leave_quotas\nSET used_days = used_days + $3\nWHERE employee_id = $1 AND year = $2 AND used_days + $3 <= total_days`,\n\t\t\t\treq.EmployeeID, year, req.Days)\n\t\t\tif err != nil {\n\t\t\t\treturn fmt.Errorf(\"deduct leave quota: %w\", err)\n\t\t\t}\n\t\t\tif qTag.RowsAffected() == 0 {\n\t\t\t\treturn domain.ErrInsufficientQuota\n\t\t\t}\n\t\t}\n\n\t\ttag, err := tx.Exec(ctx, `\nUPDATE leave_requests\nSET status = $2, reviewer_id = $3, review_note = $4, decided_at = $5\nWHERE id::text = $1 AND status = 'SUBMITTED'`,\n\t\t\treq.ID, req.Status, req.ReviewerID, req.ReviewNote, req.DecidedAt)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"save decision: %w\", err)\n\t\t}\n\t\tif tag.RowsAffected() == 0 {\n\t\t\treturn domain.ErrConflict\n\t\t}\n\t\treturn event(ctx, tx, req.ID, req.ReviewerID, trace, req.Status, req)\n\t})\n}\n\nfunc (s Store) Quotas(ctx context.Context, employeeID string, year int) ([]domain.LeaveQuota, error) {\n\trows, err := s.Pool.Query(ctx, `\nSELECT employee_id, year, total_days, used_days, created_at\nFROM leave_quotas\nWHERE ($1 = '' OR employee_id = $1) AND ($2 = 0 OR year = $2)\nORDER BY employee_id, year DESC`, employeeID, year)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.LeaveQuota, error) {\n\t\tvar q domain.LeaveQuota\n\t\terr := row.Scan(&q.EmployeeID, &q.Year, &q.TotalDays, &q.UsedDays, &q.CreatedAt)\n\t\tq.RemainingDays = q.TotalDays - q.UsedDays\n\t\treturn q, err\n\t})\n}\n\nfunc ensureQuota(ctx context.Context, tx pgx.Tx, employeeID string, year int, now time.Time) error {\n\t_, err := tx.Exec(ctx, `\nINSERT INTO leave_quotas (employee_id, year, total_days, used_days, created_at)\nVALUES ($1, $2, $3, 0, $4)\nON CONFLICT (employee_id, year) DO NOTHING`,\n\t\temployeeID, year, domain.AnnualQuotaDays, now)\n\treturn err\n}\n\nfunc event(ctx context.Context, tx pgx.Tx, requestID, actorID, trace string, status domain.Status, req domain.LeaveRequest) error {\n\tat := req.CreatedAt\n\tif req.DecidedAt != nil {\n\t\tat = *req.DecidedAt\n\t}\n\t_, err := tx.Exec(ctx, `\nINSERT INTO leave_events (request_id, actor_id, trace, status, created_at)\nVALUES ($1::uuid, $2, $3, $4, $5)`, requestID, actorID, trace, status, at)\n\treturn err\n}\n\nfunc scan(row pgx.Row) (domain.LeaveRequest, error) {\n\tvar r domain.LeaveRequest\n\terr := row.Scan(&r.ID, &r.EmployeeID, &r.EmployeeName, &r.StartDate, &r.EndDate, &r.Days, &r.Reason,\n\t\t&r.Status, &r.ReviewerID, &r.ReviewNote, &r.CreatedAt, &r.DecidedAt)\n\treturn r, err\n}\n",
+      "source_path": "backend/internal/leave/adapter/postgres/store.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [
+        "Activity_01mudu8",
+        "LV-001",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:5:backend/internal/leave/application/service.go",
+      "content": "// Package application runs the leave-request use cases against a Store.\npackage application\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"time\"\n\n\t\"github.com/simple-cuti/backend/internal/leave/domain\"\n)\n\nvar ErrBadDate = errors.New(\"date must be YYYY-MM-DD\")\n\n// Store keeps employees, requests and the leave_events log. Create and\n// SaveDecision write the request and its event in one transaction.\ntype Store interface {\n\tEmployee(ctx context.Context, id string) (domain.Employee, error)\n\tEmployees(ctx context.Context) ([]domain.Employee, error)\n\t// Requests lists every request, or one employee's when employeeID is set.\n\tRequests(ctx context.Context, employeeID string) ([]domain.LeaveRequest, error)\n\tRequest(ctx context.Context, id string) (domain.LeaveRequest, error)\n\tCreate(ctx context.Context, req domain.LeaveRequest, trace string) (domain.LeaveRequest, error)\n\t// SaveDecision stores a decided request only while it is still SUBMITTED;\n\t// otherwise it returns domain.ErrConflict. On approval, it atomically deducts\n\t// annual leave quota or returns domain.ErrInsufficientQuota.\n\tSaveDecision(ctx context.Context, req domain.LeaveRequest, trace string) error\n\t// Quotas lists annual leave quotas for one employee, or all employees when employeeID is empty.\n\tQuotas(ctx context.Context, employeeID string, year int) ([]domain.LeaveQuota, error)\n}\n\ntype Service struct {\n\tStore Store\n\tNow   func() time.Time\n}\n\ntype SubmitInput struct {\n\tStartDate string `json:\"startDate\"`\n\tEndDate   string `json:\"endDate\"`\n\tReason    string `json:\"reason\"`\n}\n\nfunc (s Service) Employees(ctx context.Context) ([]domain.Employee, error) {\n\treturn s.Store.Employees(ctx)\n}\n\n// List shows employees their own requests and managers everyone's.\nfunc (s Service) List(ctx context.Context, actorID string) ([]domain.LeaveRequest, error) {\n\tactor, err := s.actor(ctx, actorID)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif actor.Role == domain.RoleManager {\n\t\treturn s.Store.Requests(ctx, \"\")\n\t}\n\treturn s.Store.Requests(ctx, actor.ID)\n}\n\n// Submit is LV-001 (Ajukan permintaan cuti).\nfunc (s Service) Submit(ctx context.Context, actorID string, in SubmitInput) (domain.LeaveRequest, error) {\n\tactor, err := s.actor(ctx, actorID)\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\tstart, err1 := time.Parse(time.DateOnly, in.StartDate)\n\tend, err2 := time.Parse(time.DateOnly, in.EndDate)\n\tif err1 != nil || err2 != nil {\n\t\treturn domain.LeaveRequest{}, ErrBadDate\n\t}\n\treq, err := domain.NewRequest(actor, start, end, in.Reason, s.Now())\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\treturn s.Store.Create(ctx, req, domain.TraceSubmit)\n}\n\n// Review is LV-002 (Tinjau permintaan cuti); the decision is then stored by\n// LV-003 (approve) or LV-004 (reject).\nfunc (s Service) Review(ctx context.Context, actorID, requestID string, decision domain.Decision, note string) (domain.LeaveRequest, error) {\n\treviewer, err := s.actor(ctx, actorID)\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\treq, err := s.Store.Request(ctx, requestID)\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\tdecided, err := domain.Decide(req, reviewer, decision, note, s.Now())\n\tif err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\tif err := s.Store.SaveDecision(ctx, decided, decision.Trace()); err != nil {\n\t\treturn domain.LeaveRequest{}, err\n\t}\n\treturn decided, nil\n}\n\n\n// Quotas shows employees their own quota and managers everyone's for the given calendar year.\nfunc (s Service) Quotas(ctx context.Context, actorID string, year int) ([]domain.LeaveQuota, error) {\n\tactor, err := s.actor(ctx, actorID)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif year == 0 {\n\t\tyear = s.Now().Year()\n\t}\n\tif actor.Role == domain.RoleManager {\n\t\treturn s.Store.Quotas(ctx, \"\", year)\n\t}\n\treturn s.Store.Quotas(ctx, actor.ID, year)\n}\n\nfunc (s Service) actor(ctx context.Context, id string) (domain.Employee, error) {\n\tactor, err := s.Store.Employee(ctx, id)\n\tif errors.Is(err, domain.ErrNotFound) {\n\t\treturn domain.Employee{}, domain.ErrForbidden\n\t}\n\treturn actor, err\n}\n",
+      "source_path": "backend/internal/leave/application/service.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-002",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:6:backend/internal/leave/domain/leave_request.go",
+      "content": "// Package domain holds the rules of BPMN process LV-L2-001 (Pengajuan cuti):\n// a request is submitted (LV-001), reviewed by a manager (LV-002), then\n// recorded as approved (LV-003) or rejected (LV-004).\npackage domain\n\nimport (\n\t\"errors\"\n\t\"strings\"\n\t\"time\"\n)\n\ntype Role string\n\nconst (\n\tRoleEmployee Role = \"employee\"\n\tRoleManager  Role = \"manager\"\n)\n\ntype Status string\n\nconst (\n\tStatusSubmitted Status = \"SUBMITTED\"\n\tStatusApproved  Status = \"APPROVED\"\n\tStatusRejected  Status = \"REJECTED\"\n)\n\ntype Decision string\n\nconst (\n\tDecisionApprove Decision = \"approve\"\n\tDecisionReject  Decision = \"reject\"\n)\n\n// BPMN element ids written to leave_events, so every stored change points back\n// to the task that made it.\nconst (\n\tTraceSubmit     = \"LV-001\"\n\tTraceApprove    = \"LV-003\"\n\tTraceReject     = \"LV-004\"\n)\n\nconst (\n\tMaxDays         = 30\n\tMaxReasonLength = 500\n\tAnnualQuotaDays = 12\n)\n\nvar (\n\tErrForbidden         = errors.New(\"forbidden\")\n\tErrInvalidDates      = errors.New(\"end date before start date\")\n\tErrTooLong           = errors.New(\"leave longer than the limit\")\n\tErrReasonRequired    = errors.New(\"reason required\")\n\tErrReasonTooLong     = errors.New(\"reason too long\")\n\tErrNotPending        = errors.New(\"request already decided\")\n\tErrSelfReview        = errors.New(\"manager reviewing own request\")\n\tErrNoteRequired      = errors.New(\"rejection needs a note\")\n\tErrUnknownDecision   = errors.New(\"unknown decision\")\n\tErrNotFound          = errors.New(\"not found\")\n\tErrConflict          = errors.New(\"request changed meanwhile\")\n\tErrInsufficientQuota = errors.New(\"insufficient annual leave quota\")\n)\n\ntype LeaveQuota struct {\n\tEmployeeID    string    `json:\"employeeId\"`\n\tYear          int       `json:\"year\"`\n\tTotalDays     int       `json:\"totalDays\"`\n\tUsedDays      int       `json:\"usedDays\"`\n\tRemainingDays int       `json:\"remainingDays\"`\n\tCreatedAt     time.Time `json:\"createdAt\"`\n}\n\n\ntype Employee struct {\n\tID   string `json:\"id\"`\n\tName string `json:\"name\"`\n\tRole Role   `json:\"role\"`\n}\n\ntype LeaveRequest struct {\n\tID           string     `json:\"id\"`\n\tEmployeeID   string     `json:\"employeeId\"`\n\tEmployeeName string     `json:\"employeeName\"`\n\tStartDate    time.Time  `json:\"startDate\"`\n\tEndDate      time.Time  `json:\"endDate\"`\n\tDays         int        `json:\"days\"`\n\tReason       string     `json:\"reason\"`\n\tStatus       Status     `json:\"status\"`\n\tReviewerID   string     `json:\"reviewerId,omitempty\"`\n\tReviewNote   string     `json:\"reviewNote,omitempty\"`\n\tCreatedAt    time.Time  `json:\"createdAt\"`\n\tDecidedAt    *time.Time `json:\"decidedAt,omitempty\"`\n}\n\n// NewRequest checks the input of LV-001 (Ajukan permintaan cuti). Dates are\n// whole days; both ends count.\nfunc NewRequest(employee Employee, start, end time.Time, reason string, now time.Time) (LeaveRequest, error) {\n\tif employee.Role != RoleEmployee {\n\t\treturn LeaveRequest{}, ErrForbidden\n\t}\n\tif end.Before(start) {\n\t\treturn LeaveRequest{}, ErrInvalidDates\n\t}\n\tdays := int(end.Sub(start).Hours()/24) + 1\n\tif days > MaxDays {\n\t\treturn LeaveRequest{}, ErrTooLong\n\t}\n\treason = strings.TrimSpace(reason)\n\tif reason == \"\" {\n\t\treturn LeaveRequest{}, ErrReasonRequired\n\t}\n\tif len([]rune(reason)) > MaxReasonLength {\n\t\treturn LeaveRequest{}, ErrReasonTooLong\n\t}\n\treturn LeaveRequest{\n\t\tEmployeeID:   employee.ID,\n\t\tEmployeeName: employee.Name,\n\t\tStartDate:    start,\n\t\tEndDate:      end,\n\t\tDays:         days,\n\t\tReason:       reason,\n\t\tStatus:       StatusSubmitted,\n\t\tCreatedAt:    now,\n\t}, nil\n}\n\n// Decide applies the manager's review (LV-002) and returns the request as\n// LV-003 or LV-004 leaves it. The request passed in is not changed.\nfunc Decide(req LeaveRequest, reviewer Employee, decision Decision, note string, now time.Time) (LeaveRequest, error) {\n\tif reviewer.Role != RoleManager {\n\t\treturn LeaveRequest{}, ErrForbidden\n\t}\n\tif req.EmployeeID == reviewer.ID {\n\t\treturn LeaveRequest{}, ErrSelfReview\n\t}\n\tif req.Status != StatusSubmitted {\n\t\treturn LeaveRequest{}, ErrNotPending\n\t}\n\tnote = strings.TrimSpace(note)\n\tnext := req\n\tswitch decision {\n\tcase DecisionApprove:\n\t\tnext.Status = StatusApproved\n\tcase DecisionReject:\n\t\tif note == \"\" {\n\t\t\treturn LeaveRequest{}, ErrNoteRequired\n\t\t}\n\t\tnext.Status = StatusRejected\n\tdefault:\n\t\treturn LeaveRequest{}, ErrUnknownDecision\n\t}\n\tdecided := now\n\tnext.ReviewerID = reviewer.ID\n\tnext.ReviewNote = note\n\tnext.DecidedAt = &decided\n\treturn next, nil\n}\n\n// Trace is the BPMN task that records this decision.\nfunc (d Decision) Trace() string {\n\tif d == DecisionApprove {\n\t\treturn TraceApprove\n\t}\n\treturn TraceReject\n}\n",
+      "source_path": "backend/internal/leave/domain/leave_request.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-002",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:7:backend/internal/leave/leavetest/store.go",
+      "content": "// Package leavetest has an in-memory Store for tests that do not need Postgres.\npackage leavetest\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"sort\"\n\t\"time\"\n\n\t\"github.com/simple-cuti/backend/internal/leave/domain\"\n)\n\n// Event is one row the store would have written to leave_events.\ntype Event struct{ RequestID, Trace string }\n\ntype quotaKey struct {\n\tEmployeeID string\n\tYear       int\n}\n\ntype Store struct {\n\tPeople            map[string]domain.Employee\n\tSaved             map[string]domain.LeaveRequest\n\tQuotaMap          map[quotaKey]domain.LeaveQuota\n\tLog               []Event\n\tFailWithConflict  bool\n}\n\n// NewStore holds two employees (Rina, Dimas) and one manager (Budi).\nfunc NewStore() *Store {\n\treturn &Store{\n\t\tPeople: map[string]domain.Employee{\n\t\t\t\"e-rina\":  {ID: \"e-rina\", Name: \"Rina\", Role: domain.RoleEmployee},\n\t\t\t\"e-dimas\": {ID: \"e-dimas\", Name: \"Dimas\", Role: domain.RoleEmployee},\n\t\t\t\"e-budi\":  {ID: \"e-budi\", Name: \"Budi\", Role: domain.RoleManager},\n\t\t},\n\t\tSaved:    map[string]domain.LeaveRequest{},\n\t\tQuotaMap: map[quotaKey]domain.LeaveQuota{},\n\t}\n}\n\nfunc (s *Store) Employee(_ context.Context, id string) (domain.Employee, error) {\n\te, ok := s.People[id]\n\tif !ok {\n\t\treturn domain.Employee{}, domain.ErrNotFound\n\t}\n\treturn e, nil\n}\n\nfunc (s *Store) Employees(context.Context) ([]domain.Employee, error) {\n\tout := make([]domain.Employee, 0, len(s.People))\n\tfor _, e := range s.People {\n\t\tout = append(out, e)\n\t}\n\tsort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })\n\treturn out, nil\n}\n\nfunc (s *Store) Requests(_ context.Context, employeeID string) ([]domain.LeaveRequest, error) {\n\tout := []domain.LeaveRequest{}\n\tfor _, r := range s.Saved {\n\t\tif employeeID == \"\" || r.EmployeeID == employeeID {\n\t\t\tout = append(out, r)\n\t\t}\n\t}\n\tsort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })\n\treturn out, nil\n}\n\nfunc (s *Store) Request(_ context.Context, id string) (domain.LeaveRequest, error) {\n\tr, ok := s.Saved[id]\n\tif !ok {\n\t\treturn domain.LeaveRequest{}, domain.ErrNotFound\n\t}\n\treturn r, nil\n}\n\nfunc (s *Store) ensureQuota(employeeID string, year int, now time.Time) domain.LeaveQuota {\n\tif s.QuotaMap == nil {\n\t\ts.QuotaMap = map[quotaKey]domain.LeaveQuota{}\n\t}\n\tkey := quotaKey{EmployeeID: employeeID, Year: year}\n\tq, ok := s.QuotaMap[key]\n\tif !ok {\n\t\tq = domain.LeaveQuota{\n\t\t\tEmployeeID:    employeeID,\n\t\t\tYear:          year,\n\t\t\tTotalDays:     domain.AnnualQuotaDays,\n\t\t\tUsedDays:      0,\n\t\t\tRemainingDays: domain.AnnualQuotaDays,\n\t\t\tCreatedAt:     now,\n\t\t}\n\t\ts.QuotaMap[key] = q\n\t}\n\treturn q\n}\n\nfunc (s *Store) Create(_ context.Context, r domain.LeaveRequest, trace string) (domain.LeaveRequest, error) {\n\ts.ensureQuota(r.EmployeeID, r.StartDate.Year(), r.CreatedAt)\n\tr.ID = fmt.Sprintf(\"r%d\", len(s.Saved)+1)\n\ts.Saved[r.ID] = r\n\ts.Log = append(s.Log, Event{r.ID, trace})\n\treturn r, nil\n}\n\nfunc (s *Store) SaveDecision(_ context.Context, r domain.LeaveRequest, trace string) error {\n\tif s.FailWithConflict {\n\t\treturn domain.ErrConflict\n\t}\n\tif r.Status == domain.StatusApproved {\n\t\treturn nil\n}\n\nfunc (s *Store) Quotas(_ context.Context, employeeID string, year int) ([]domain.LeaveQuota, error) {\n\tout := []domain.LeaveQuota{}\n\tfor _, q := range s.QuotaMap {\n\t\tif (employeeID == \"\" || q.EmployeeID == employeeID) && (year == 0 || q.Year == year) {\n\t\t\tout = append(out, q)\n\t\t}\n\t}\n\tsort.Slice(out, func(i, j int) bool {\n\t\tif out[i].EmployeeID != out[j].EmployeeID {\n\t\t\treturn out[i].EmployeeID < out[j].EmployeeID\n\t\t}\n\t\treturn out[i].Year > out[j].Year\n\t})\n\treturn out, nil\n}\n",
+      "source_path": "backend/internal/leave/leavetest/store.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:8:backend/internal/platform/migrate.go",
+      "content": "// Package platform has the small pieces every service needs at start-up.\npackage platform\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"io/fs\"\n\t\"sort\"\n\t\"strings\"\n\n\t\"github.com/jackc/pgx/v5\"\n\t\"github.com/jackc/pgx/v5/pgxpool\"\n)\n\n// Migrate applies, in name order, every *.up.sql in dir that schema_migrations\n// does not list yet. Each file runs in its own transaction.\nfunc Migrate(ctx context.Context, pool *pgxpool.Pool, dir fs.FS) error {\n\tif _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {\n\t\treturn fmt.Errorf(\"create schema_migrations: %w\", err)\n\t}\n\tnames, err := fs.Glob(dir, \"*.up.sql\")\n\tif err != nil {\n\t\treturn err\n\t}\n\tsort.Strings(names)\n\tfor _, name := range names {\n\t\tif err := apply(ctx, pool, dir, name); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}\n\nfunc apply(ctx context.Context, pool *pgxpool.Pool, dir fs.FS, name string) error {\n\treturn pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {\n\t\ttag, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, name)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"record %s: %w\", name, err)\n\t\t}\n\t\tif tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tsql, err := fs.ReadFile(dir, name)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif _, err := tx.Exec(ctx, string(sql)); err != nil {\n\t\t\treturn fmt.Errorf(\"apply %s: %w\", strings.TrimSuffix(name, \".up.sql\"), err)\n\t\t}\n\t\treturn nil\n\t})\n}\n",
+      "source_path": "backend/internal/platform/migrate.go",
+      "layer": "backend",
+      "type": "go",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:9:backend/migrations/000001_leave_requests.down.sql",
+      "content": "DROP TABLE leave_events;\nDROP TABLE leave_requests;\nDROP TABLE employees;\n",
+      "source_path": "backend/migrations/000001_leave_requests.down.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:10:backend/migrations/000001_leave_requests.up.sql",
+      "content": "-- Tables behind BPMN process LV-L2-001 (Pengajuan cuti).\n\nCREATE TABLE employees (\n    id   TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    role TEXT NOT NULL CHECK (role IN ('employee', 'manager'))\n);\n\nCREATE TABLE leave_requests (\n    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n    employee_id TEXT NOT NULL REFERENCES employees (id),\n    start_date  DATE NOT NULL,\n    end_date    DATE NOT NULL,\n    days        INTEGER NOT NULL CHECK (days BETWEEN 1 AND 30),\n    reason      TEXT NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500),\n    status      TEXT NOT NULL CHECK (status IN ('SUBMITTED', 'APPROVED', 'REJECTED')),\n    reviewer_id TEXT REFERENCES employees (id),\n    review_note TEXT NOT NULL DEFAULT '',\n    created_at  TIMESTAMPTZ NOT NULL,\n    decided_at  TIMESTAMPTZ,\n    CHECK (end_date >= start_date),\n    CHECK (status <> 'REJECTED' OR review_note <> '')\n);\n\nCREATE INDEX leave_requests_employee_idx ON leave_requests (employee_id, created_at DESC);\n\n-- One row per task that changed a request; trace is the BPMN element id\n-- (LV-001 submit, LV-003 approve, LV-004 reject).\nCREATE TABLE leave_events (\n    id         BIGSERIAL PRIMARY KEY,\n    request_id UUID NOT NULL REFERENCES leave_requests (id),\n    actor_id   TEXT NOT NULL REFERENCES employees (id),\n    trace      TEXT NOT NULL,\n    status     TEXT NOT NULL,\n    created_at TIMESTAMPTZ NOT NULL\n);\n",
+      "source_path": "backend/migrations/000001_leave_requests.up.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:11:backend/migrations/000002_demo_employees.down.sql",
+      "content": "DELETE FROM employees WHERE id IN ('e-rina', 'e-dimas', 'e-budi');\n",
+      "source_path": "backend/migrations/000002_demo_employees.down.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:12:backend/migrations/000002_demo_employees.up.sql",
+      "content": "-- People to act as in the demo; there is no login (see README).\nINSERT INTO employees (id, name, role) VALUES\n    ('e-rina', 'Rina', 'employee'),\n    ('e-dimas', 'Dimas', 'employee'),\n    ('e-budi', 'Budi', 'manager');\n",
+      "source_path": "backend/migrations/000002_demo_employees.up.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:13:backend/migrations/000003_leave_quotas.down.sql",
+      "content": "DROP TABLE IF EXISTS leave_quotas;\n",
+      "source_path": "backend/migrations/000003_leave_quotas.down.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:14:backend/migrations/000003_leave_quotas.up.sql",
+      "content": "-- Annual leave quota per employee per calendar year (following start_date year).\n-- Added for BPMN L1 serviceTask Activity_01mudu8 (Potong Kuota Cuti Tahunan).\n\nCREATE TABLE leave_quotas (\n    employee_id TEXT NOT NULL REFERENCES employees (id),\n    year        INTEGER NOT NULL CHECK (year >= 2000),\n    total_days  INTEGER NOT NULL DEFAULT 12 CHECK (total_days >= 0),\n    used_days   INTEGER NOT NULL DEFAULT 0 CHECK (used_days >= 0 AND used_days <= total_days),\n    created_at  TIMESTAMPTZ NOT NULL,\n    PRIMARY KEY (employee_id, year)\n);\n",
+      "source_path": "backend/migrations/000003_leave_quotas.up.sql",
+      "layer": "backend",
+      "type": "sql",
+      "domain": "leave",
+      "bpmn_ids": [
+        "Activity_01mudu8"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:15:docs/bpmn/README.md",
+      "content": "# BPMN Simple Cuti\n\nModel proses aplikasi ini, dipecah per level seperti paket `bpm-haqi` di Simple-ERP. Level adalah\nkonvensi proyek (profil TA-BPMN \u00a73), bukan bagian dari standar BPMN.\n\n## Susunan folder\n\n```\ndocs/bpmn/\n\u251c\u2500\u2500 level-0/l0-simple-cuti.bpmn                   SIMPLECUTI-L0-PETA    peta seluruh aplikasi\n\u2514\u2500\u2500 pengajuan-cuti/                               subproses \"Pengajuan cuti\"\n    \u251c\u2500\u2500 level-1/l1-pengajuan-cuti.bpmn            CUTI-L1-PENGAJUAN     proses bisnis lintas peran\n    \u251c\u2500\u2500 level-2/l2-permintaan-cuti.bpmn           CUTI-L2-PERMINTAAN    lifecycle permintaan cuti\n    \u2514\u2500\u2500 level-3/\n        \u251c\u2500\u2500 l3-ajukan-permintaan-cuti.bpmn        CUTI-L3-AJUKAN        aksi mengajukan cuti\n        \u251c\u2500\u2500 l3-setujui-permintaan-cuti.bpmn       CUTI-L3-SETUJUI       aksi menyetujui\n        \u2514\u2500\u2500 l3-tolak-permintaan-cuti.bpmn         CUTI-L3-TOLAK         aksi menolak\n```\n\n**Folder ini berisi proses yang sudah berjalan di aplikasi, tidak lebih.** Planner memakai file di\nsini sebagai baseline, jadi isinya harus sama dengan kode. Rancangan baru (misalnya subproses\n\"Kelola jatah cuti\") tidak ditaruh di sini, melainkan dibuat sebagai draft di planner. Begitu\nfiturnya selesai dibangun, BPMN-nya baru dipindahkan ke folder ini.\n\nAturan penamaan:\n\n- **L0 satu file untuk seluruh aplikasi**, di `level-0/`. Setiap subproses muncul di sana sebagai\n  call activity.\n- **Folder = nama subproses di L0**, huruf kecil dengan tanda hubung: call activity \"Pengajuan\n  cuti\" \u2192 `pengajuan-cuti/`. Isinya `level-1/`, `level-2/`, `level-3/`. Subproses berikutnya,\n  misalnya \"Pengajuan lembur\", mendapat `pengajuan-lembur/`.\n- **File = `l<level>-<nama proses>.bpmn`**, dari nama proses di dalam file itu: proses \"Ajukan\n  permintaan cuti\" di L3 \u2192 `l3-ajukan-permintaan-cuti.bpmn`.\n- **ID proses `<KODE>-L<level>-<NAMA>`**, huruf besar, dengan kode pendek per subproses (`CUTI`).\n  ID ini yang menyambung level: call activity di level atas mengisi `calledElement` dengan ID\n  proses di level bawahnya. Nama folder dan file hanya untuk manusia, jadi mengganti nama folder\n  tidak memutus sambungan.\n\nBPMN Change Planner membaca level dari nama folder, dan membaca percabangan antarlevel dari call\nactivity. Hasilnya tampil di tab **Map**. Call activity yang menunjuk proses yang belum dibuat\nditandai, begitu pula proses yang belum dipanggil dari level di atasnya.\n\n## Rantai saat ini\n\n```\nL0 Simple Cuti: peta domain\n \u2514\u2500 \"Pengajuan cuti\" \u2192 L1 Pengajuan cuti\n      \u2514\u2500 \"Proses permintaan cuti\" \u2192 L2 Permintaan cuti\n           \u251c\u2500 \"Ajukan permintaan cuti\" \u2192 L3 Ajukan permintaan cuti\n           \u251c\u2500 \"Catat cuti disetujui\"   \u2192 L3 Setujui permintaan cuti\n           \u2514\u2500 \"Catat penolakan cuti\"   \u2192 L3 Tolak permintaan cuti\n```\n\nKalau L0 nanti punya lebih dari satu subproses yang berdiri sendiri, subproses itu dipilih lewat\ngateway XOR (\"Urusan apa?\") lalu disatukan lagi dengan join sebelum satu end, bukan disambung\nberurutan. Ketergantungan antar subproses ditulis di note gateway.\n\n## Aturan pemodelan\n\nMengikuti ketentuan dosen yang juga dipakai Simple-ERP:\n\n- tepat satu start dan satu end per proses; end hanya punya satu flow masuk;\n- setiap split XOR punya join pasangannya, cabang default ada, kondisi tertulis di flow lainnya;\n- tidak ada lingkaran kosong (none intermediate event): task langsung masuk ke join;\n- di antara dua gateway selalu ada task yang punya padanan di kode;\n- **lane adalah pelaku** (Karyawan, Atasan, Sistem), bukan bagian teknis seperti \"Backend\"\n  (SEM-03: lane bukan unit deployment);\n- **nama task, flow, dan note memakai bahasa bisnis** di semua level, juga di L3: \"Tolak: hanya\n  karyawan yang boleh mengajukan\", bukan \"Kirim respons 403\". Kode status, route, dan ID jejak\n  tidak digambar; sambungan ke kode itu ada di mapping planner;\n- **aturan khusus ditulis di note** (text annotation) yang ditempel ke task atau gateway-nya,\n  dengan kata-kata biasa. Note terlihat dan bisa diedit langsung di editor, dan planner membacanya\n  sebagai aturan bisnis. Bila sebuah task menggambarkan perilaku yang sudah ada, tulis itu di note\n  juga, supaya planner tidak menganggapnya fitur baru.\n\nSemua file lolos parser dan pemeriksa profil BPMN Change Planner.\n\n## Jejak BPMN di kode\n\nSetiap perubahan data dicatat di tabel `leave_events` dengan kolom `trace` berisi ID task L2:\n`LV-001` saat diajukan, `LV-003` saat disetujui, `LV-004` saat ditolak. Konstantanya ada di\n`backend/internal/leave/domain/leave_request.go`.\n\nKunci jawaban mapping dan skenario perubahan sengaja tidak disimpan di repo ini, karena planner\nmeng-index seluruh isi repo dan agent bisa menemukannya lewat pencarian.\n",
+      "source_path": "docs/bpmn/README.md",
+      "layer": "docs",
+      "type": "md",
+      "domain": "bpmn",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:16:frontend/app/cuti/page.tsx",
+      "content": "import { LeaveWorkspace } from \"@/features/leave/leave-workspace\";\n\nexport default function LeavePage() {\n  return <LeaveWorkspace />;\n}\n",
+      "source_path": "frontend/app/cuti/page.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:17:frontend/app/globals.css",
+      "content": ":root {\n  --color-page: #f6f4ef;\n  --color-surface: #ffffff;\n  --color-ink: #1d2a24;\n  --color-ink-muted: #5c6b63;\n  --color-line: #dcd8ce;\n  --color-accent: #2f6b4f;\n  --color-accent-hover: #24553e;\n  --color-pending: #8a5a00;\n  --color-pending-bg: #fbefd5;\n  --color-approved: #1f6b45;\n  --color-approved-bg: #e1f1e7;\n  --color-rejected: #9b2c2c;\n  --color-rejected-bg: #f8e3e1;\n  --radius: 8px;\n  --space: 16px;\n  --font-body: \"Segoe UI\", system-ui, -apple-system, sans-serif;\n}\n\n* {\n  box-sizing: border-box;\n}\n\nbody {\n  margin: 0;\n  background: var(--color-page);\n  color: var(--color-ink);\n  font: 16px/1.5 var(--font-body);\n}\n\nh1,\nh2 {\n  margin: 0;\n  line-height: 1.25;\n}\n\ninput,\nselect,\ntextarea,\nbutton {\n  font: inherit;\n}\n\n:focus-visible {\n  outline: 2px solid var(--color-accent);\n  outline-offset: 2px;\n}\n",
+      "source_path": "frontend/app/globals.css",
+      "layer": "css",
+      "type": "css",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:18:frontend/app/layout.tsx",
+      "content": "import type { Metadata } from \"next\";\nimport type { ReactNode } from \"react\";\nimport \"./globals.css\";\n\nexport const metadata: Metadata = {\n  title: \"Simple Cuti\",\n  description: \"Pengajuan dan persetujuan cuti\",\n};\n\nexport default function RootLayout({ children }: { children: ReactNode }) {\n  return (\n    <html lang=\"id\">\n      <body>{children}</body>\n    </html>\n  );\n}\n",
+      "source_path": "frontend/app/layout.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:19:frontend/app/page.tsx",
+      "content": "import { redirect } from \"next/navigation\";\n\nexport default function Home() {\n  redirect(\"/cuti\");\n}\n",
+      "source_path": "frontend/app/page.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:20:frontend/features/leave/leave-list.tsx",
+      "content": "import type { LeaveRequest } from \"@/lib/api\";\nimport { formatRange, STATUS_LABEL } from \"./status\";\n\ninterface LeaveListProps {\n  title: string;\n  requests: LeaveRequest[];\n  showEmployee: boolean;\n}\n\n/** Every request the actor may see, with where it stands in the process. */\nexport function LeaveList({ title, requests, showEmployee }: LeaveListProps) {\n  return (\n    <section className=\"leave-card\" aria-labelledby=\"leave-list-title\">\n      <h2 id=\"leave-list-title\">{title}</h2>\n      {requests.length === 0 ? (\n        <p className=\"leave-muted\">Belum ada permintaan cuti.</p>\n      ) : (\n        <div className=\"leave-table-wrap\">\n          <table className=\"leave-table\">\n            <thead>\n              <tr>\n                {showEmployee && <th scope=\"col\">Karyawan</th>}\n                <th scope=\"col\">Tanggal</th>\n                <th scope=\"col\">Hari</th>\n                <th scope=\"col\">Status</th>\n                <th scope=\"col\">Catatan</th>\n              </tr>\n            </thead>\n            <tbody>\n              {requests.map((r) => (\n                <tr key={r.id}>\n                  {showEmployee && <td>{r.employeeName}</td>}\n                  <td>{formatRange(r.startDate, r.endDate)}</td>\n                  <td>{r.days}</td>\n                  <td>\n                    <span className={`leave-status leave-status--${r.status.toLowerCase()}`}>{STATUS_LABEL[r.status]}</span>\n                  </td>\n                  <td className=\"leave-muted\">{r.reviewNote || \"\u2014\"}</td>\n                </tr>\n              ))}\n            </tbody>\n          </table>\n        </div>\n      )}\n    </section>\n  );\n}\n",
+      "source_path": "frontend/features/leave/leave-list.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:21:frontend/features/leave/leave-request-form.tsx",
+      "content": "\"use client\";\n\nimport { type FormEvent, useState } from \"react\";\nimport { APIError, type LeaveRequest, submitLeaveRequest } from \"@/lib/api\";\n\ninterface LeaveRequestFormProps {\n  actorId: string;\n  onSubmitted: (request: LeaveRequest) => void;\n}\n\n/** LV-001 Ajukan permintaan cuti */\nexport function LeaveRequestForm({ actorId, onSubmitted }: LeaveRequestFormProps) {\n  const [startDate, setStartDate] = useState(\"\");\n  const [endDate, setEndDate] = useState(\"\");\n  const [reason, setReason] = useState(\"\");\n  const [error, setError] = useState<string | null>(null);\n  const [sending, setSending] = useState(false);\n\n  async function submit(event: FormEvent<HTMLFormElement>) {\n    event.preventDefault();\n    setError(null);\n    if (endDate < startDate) {\n      setError(\"Tanggal selesai tidak boleh sebelum tanggal mulai.\");\n      return;\n    }\n    setSending(true);\n    try {\n      const created = await submitLeaveRequest(actorId, { startDate, endDate, reason });\n      setStartDate(\"\");\n      setEndDate(\"\");\n      setReason(\"\");\n      onSubmitted(created);\n    } catch (e) {\n      setError(e instanceof APIError ? e.message : \"Pengajuan gagal dikirim. Coba lagi.\");\n    } finally {\n      setSending(false);\n    }\n  }\n\n  return (\n    <form className=\"leave-card leave-form\" onSubmit={submit} aria-labelledby=\"leave-form-title\">\n      <h2 id=\"leave-form-title\">Ajukan cuti</h2>\n      <div className=\"leave-form__dates\">\n        <label>\n          Mulai\n          <input type=\"date\" required value={startDate} onChange={(e) => setStartDate(e.target.value)} />\n        </label>\n        <label>\n          Selesai\n          <input type=\"date\" required value={endDate} onChange={(e) => setEndDate(e.target.value)} />\n        </label>\n      </div>\n      <label>\n        Alasan\n        <textarea required maxLength={500} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />\n      </label>\n      {error && (\n        <p role=\"alert\" className=\"leave-error\">\n          {error}\n        </p>\n      )}\n      <button type=\"submit\" className=\"leave-button\" disabled={sending}>\n        {sending ? \"Mengirim\u2026\" : \"Ajukan\"}\n      </button>\n    </form>\n  );\n}\n",
+      "source_path": "frontend/features/leave/leave-request-form.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:22:frontend/features/leave/leave-review-panel.tsx",
+      "content": "\"use client\";\n\nimport { useState } from \"react\";\nimport { APIError, approveLeaveRequest, type LeaveQuota, type LeaveRequest, rejectLeaveRequest } from \"@/lib/api\";\nimport { formatRange } from \"./status\";\n\ninterface LeaveReviewPanelProps {\n  actorId: string;\n  requests: LeaveRequest[];\n  quotas?: LeaveQuota[];\n  onDecided: (request: LeaveRequest) => void;\n}\n\n/** LV-002 Tinjau permintaan cuti: what the manager still has to decide. */\nexport function LeaveReviewPanel({ actorId, requests, quotas = [], onDecided }: LeaveReviewPanelProps) {\n  const waiting = requests.filter((r) => r.status === \"SUBMITTED\" && r.employeeId !== actorId);\n  return (\n    <section className=\"leave-card\" aria-labelledby=\"leave-review-title\">\n      <h2 id=\"leave-review-title\">Menunggu keputusan Anda</h2>\n      {waiting.length === 0 ? (\n        <p className=\"leave-muted\">Tidak ada permintaan yang menunggu.</p>\n      ) : (\n        <ul className=\"leave-review\">\n          {waiting.map((request) => {\n            const year = new Date(request.startDate).getUTCFullYear();\n            const quota = quotas.find((q) => q.employeeId === request.employeeId && q.year === year);\n            return (\n              <ReviewItem key={request.id} actorId={actorId} request={request} quota={quota} onDecided={onDecided} />\n            );\n          })}\n        </ul>\n      )}\n    </section>\n  );\n}\n\ninterface ReviewItemProps {\n  actorId: string;\n  request: LeaveRequest;\n  quota?: LeaveQuota;\n  onDecided: (request: LeaveRequest) => void;\n}\n\nfunction ReviewItem({ actorId, request, quota, onDecided }: ReviewItemProps) {\n  const [note, setNote] = useState(\"\");\n  const [error, setError] = useState<string | null>(null);\n  const [busy, setBusy] = useState(false);\n  const noteId = `note-${request.id}`;\n\n  async function decide(decision: \"approve\" | \"reject\") {\n    setError(null);\n    if (decision === \"reject\" && note.trim() === \"\") {\n      setError(\"Tuliskan alasan penolakan.\");\n      return;\n    }\n    setBusy(true);\n    try {\n      const decided =\n        decision === \"approve\"\n          ? await approveLeaveRequest(actorId, request.id)\n          : await rejectLeaveRequest(actorId, request.id, note);\n      onDecided(decided);\n    } catch (e) {\n      setError(e instanceof APIError ? e.message : \"Keputusan gagal disimpan. Coba lagi.\");\n    } finally {\n      setBusy(false);\n    }\n  }\n\n  return (\n    <li className=\"leave-review__item\">\n      <div>\n        <p className=\"leave-review__who\">\n          {request.employeeName} \u00b7 {request.days} hari\n        </p>\n        <p className=\"leave-muted\">{formatRange(request.startDate, request.endDate)}</p>\n        {quota && (\n          <p className=\"leave-review__quota\">\n            Sisa kuota {quota.year}: {quota.remainingDays} / {quota.totalDays} hari\n          </p>\n        )}\n        <p>{request.reason}</p>\n      </div>\n      <label htmlFor={noteId} className=\"leave-review__note\">\n        Catatan (wajib bila ditolak)\n      </label>\n      <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />\n      {error && (\n        <p role=\"alert\" className=\"leave-error\">\n          {error}\n        </p>\n      )}\n      <div className=\"leave-review__actions\">\n        <button type=\"button\" className=\"leave-button\" disabled={busy} onClick={() => void decide(\"approve\")}>\n          Setujui\n        </button>\n        <button type=\"button\" className=\"leave-button leave-button--quiet\" disabled={busy} onClick={() => void decide(\"reject\")}>\n          Tolak\n        </button>\n      </div>\n    </li>\n  );\n}\n",
+      "source_path": "frontend/features/leave/leave-review-panel.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-002"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:23:frontend/features/leave/leave-workspace.tsx",
+      "content": "\"use client\";\n\nimport { useCallback, useEffect, useState } from \"react\";\nimport {\n  type Employee,\n  type LeaveQuota,\n  type LeaveRequest,\n  listEmployees,\n  listLeaveQuotas,\n  listLeaveRequests,\n} from \"@/lib/api\";\nimport { LeaveList } from \"./leave-list\";\nimport { LeaveRequestForm } from \"./leave-request-form\";\nimport { LeaveReviewPanel } from \"./leave-review-panel\";\nimport \"./leave.css\";\n\n/** The /cuti screen. Who you act as decides which BPMN lane you are in. */\nexport function LeaveWorkspace() {\n  const [employees, setEmployees] = useState<Employee[]>([]);\n  const [actorId, setActorId] = useState(\"\");\n  const [requests, setRequests] = useState<LeaveRequest[]>([]);\n  const [quotas, setQuotas] = useState<LeaveQuota[]>([]);\n  const [error, setError] = useState<string | null>(null);\n\n  useEffect(() => {\n    listEmployees()\n      .then((list) => {\n        setEmployees(list);\n        setActorId((current) => current || (list.find((e) => e.role === \"employee\")?.id ?? \"\"));\n      })\n      .catch(() => setError(\"Daftar karyawan tidak dapat dimuat. Pastikan backend berjalan.\"));\n  }, []);\n\n  const reload = useCallback(() => {\n    if (!actorId) return;\n    Promise.all([listLeaveRequests(actorId), listLeaveQuotas(actorId)])\n      .then(([reqList, quotaList]) => {\n        setRequests(reqList);\n        setQuotas(quotaList);\n        setError(null);\n      })\n      .catch(() => setError(\"Permintaan cuti tidak dapat dimuat.\"));\n  }, [actorId]);\n\n  useEffect(reload, [reload]);\n\n\n  const actor = employees.find((e) => e.id === actorId);\n  const manager = actor?.role === \"manager\";\n  const currentYear = new Date().getFullYear();\n  const ownQuota = quotas.find((q) => q.employeeId === actorId && q.year === currentYear);\n\n  return (\n    <main className=\"leave-page\">\n      <header className=\"leave-header\">\n        <div>\n          <p className=\"leave-eyebrow\">Simple Cuti</p>\n          <h1>Pengajuan cuti</h1>\n        </div>\n        <label className=\"leave-actor\">\n          Masuk sebagai\n          <select value={actorId} onChange={(e) => setActorId(e.target.value)}>\n            {employees.map((e) => (\n              <option key={e.id} value={e.id}>\n                {e.name} ({e.role === \"manager\" ? \"Atasan\" : \"Karyawan\"})\n              </option>\n            ))}\n          </select>\n        </label>\n      </header>\n\n      {error && (\n        <p role=\"alert\" className=\"leave-error leave-error--page\">\n          {error}\n        </p>\n      )}\n\n      {actor && !manager && (\n        <>\n          <p className=\"leave-quota-banner\">\n            Sisa kuota cuti tahun {currentYear}:{\" \"}\n            <strong>{ownQuota ? `${ownQuota.remainingDays} / ${ownQuota.totalDays} hari` : \"12 / 12 hari\"}</strong>\n          </p>\n        </>\n      )}\n\n      {actor && (\n        <div className=\"leave-grid\">\n          {manager ? (\n            <LeaveReviewPanel actorId={actor.id} requests={requests} quotas={quotas} onDecided={reload} />\n          ) : (\n            <LeaveRequestForm actorId={actor.id} onSubmitted={reload} />\n          )}\n          <LeaveList title={manager ? \"Semua permintaan\" : \"Permintaan saya\"} requests={requests} showEmployee={manager} />\n        </div>\n      )}\n    </main>\n  );\n}\n",
+      "source_path": "frontend/features/leave/leave-workspace.tsx",
+      "layer": "frontend",
+      "type": "tsx",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:24:frontend/features/leave/leave.css",
+      "content": ".leave-page {\n  max-width: 1080px;\n  margin: 0 auto;\n  padding: 40px var(--space) 64px;\n}\n\n.leave-header {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: flex-end;\n  justify-content: space-between;\n  gap: var(--space);\n  margin-bottom: 32px;\n}\n\n.leave-header h1 {\n  font-size: 2rem;\n}\n\n.leave-eyebrow {\n  margin: 0 0 4px;\n  color: var(--color-accent);\n  font-size: 0.875rem;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n}\n\n.leave-actor {\n  display: grid;\n  gap: 4px;\n  font-size: 0.875rem;\n  color: var(--color-ink-muted);\n}\n\n.leave-grid {\n  display: grid;\n  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);\n  align-items: start;\n  gap: 24px;\n}\n\n@media (max-width: 800px) {\n  .leave-grid {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n\n.leave-card {\n  background: var(--color-surface);\n  border: 1px solid var(--color-line);\n  border-radius: var(--radius);\n  padding: 24px;\n}\n\n.leave-card h2 {\n  font-size: 1.125rem;\n  margin-bottom: var(--space);\n}\n\n.leave-form,\n.leave-form label,\n.leave-actor select {\n  display: grid;\n  gap: 6px;\n}\n\n.leave-form {\n  grid-template-columns: minmax(0, 1fr);\n  gap: var(--space);\n}\n\n.leave-form__dates {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n\ninput,\nselect,\ntextarea {\n  width: 100%;\n  min-width: 0;\n  border: 1px solid var(--color-line);\n  border-radius: 6px;\n  padding: 8px 10px;\n  background: var(--color-surface);\n  color: var(--color-ink);\n}\n\n.leave-button {\n  justify-self: start;\n  border: 0;\n  border-radius: 999px;\n  padding: 8px 20px;\n  background: var(--color-accent);\n  color: #fff;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 150ms;\n}\n\n.leave-button:hover {\n  background: var(--color-accent-hover);\n}\n\n.leave-button:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.leave-button--quiet {\n  background: transparent;\n  color: var(--color-rejected);\n  box-shadow: inset 0 0 0 1px var(--color-line);\n}\n\n.leave-button--quiet:hover {\n  background: var(--color-rejected-bg);\n}\n\n.leave-muted {\n  margin: 0;\n  color: var(--color-ink-muted);\n}\n\n.leave-error {\n  margin: 0;\n  color: var(--color-rejected);\n  font-size: 0.9375rem;\n}\n\n.leave-error--page {\n  margin-bottom: var(--space);\n}\n\n.leave-review {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: grid;\n  gap: 20px;\n}\n\n.leave-review__item {\n  display: grid;\n  gap: 8px;\n  padding-bottom: 20px;\n  border-bottom: 1px solid var(--color-line);\n}\n\n.leave-review__item:last-child {\n  border-bottom: 0;\n  padding-bottom: 0;\n}\n\n.leave-review__item p {\n  margin: 0;\n}\n\n.leave-review__who {\n  font-weight: 600;\n}\n\n.leave-review__note {\n  font-size: 0.875rem;\n  color: var(--color-ink-muted);\n}\n\n.leave-review__actions {\n  display: flex;\n  gap: 8px;\n}\n\n.leave-table-wrap {\n  overflow-x: auto;\n}\n\n.leave-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 0.9375rem;\n}\n\n.leave-table th {\n  text-align: left;\n  font-weight: 600;\n  color: var(--color-ink-muted);\n  border-bottom: 1px solid var(--color-line);\n  padding: 0 12px 8px 0;\n}\n\n.leave-table td {\n  padding: 10px 12px 10px 0;\n  border-bottom: 1px solid var(--color-line);\n  vertical-align: top;\n}\n\n.leave-status {\n  display: inline-block;\n  border-radius: 999px;\n  padding: 2px 10px;\n  font-size: 0.8125rem;\n  font-weight: 600;\n}\n\n.leave-status--submitted {\n  color: var(--color-pending);\n  background: var(--color-pending-bg);\n}\n\n.leave-status--approved {\n  color: var(--color-approved);\n  background: var(--color-approved-bg);\n}\n\n.leave-status--rejected {\n  color: var(--color-rejected);\n  background: var(--color-rejected-bg);\n}\n\n.leave-quota-banner {\n  margin: 0 0 20px;\n  padding: 12px 16px;\n  border-radius: var(--radius);\n  border: 1px solid var(--color-line);\n  background: var(--color-surface);\n  font-size: 0.9375rem;\n}\n\n.leave-review__quota {\n  font-size: 0.875rem;\n  color: var(--color-accent);\n  font-weight: 500;\n}\n",
+      "source_path": "frontend/features/leave/leave.css",
+      "layer": "css",
+      "type": "css",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:25:frontend/features/leave/status.ts",
+      "content": "import type { LeaveStatus } from \"@/lib/api\";\n\nexport const STATUS_LABEL: Record<LeaveStatus, string> = {\n  SUBMITTED: \"Menunggu\",\n  APPROVED: \"Disetujui\",\n  REJECTED: \"Ditolak\",\n};\n\nconst dateFormat = new Intl.DateTimeFormat(\"id-ID\", { day: \"numeric\", month: \"short\", year: \"numeric\", timeZone: \"UTC\" });\n\n/** \"17 Nov 2026\" or \"17\u201319 Nov 2026\"; the API sends dates as midnight UTC. */\nexport function formatRange(start: string, end: string): string {\n  const from = dateFormat.format(new Date(start));\n  const to = dateFormat.format(new Date(end));\n  return from === to ? from : `${from} \u2013 ${to}`;\n}\n",
+      "source_path": "frontend/features/leave/status.ts",
+      "layer": "frontend",
+      "type": "ts",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:26:frontend/lib/api.ts",
+      "content": "export type Role = \"employee\" | \"manager\";\nexport type LeaveStatus = \"SUBMITTED\" | \"APPROVED\" | \"REJECTED\";\n\nexport interface Employee {\n  id: string;\n  name: string;\n  role: Role;\n}\n\nexport interface LeaveRequest {\n  id: string;\n  employeeId: string;\n  employeeName: string;\n  startDate: string;\n  endDate: string;\n  days: number;\n  reason: string;\n  status: LeaveStatus;\n  reviewerId?: string;\n  reviewNote?: string;\n  createdAt: string;\n  decidedAt?: string;\n}\n\nexport interface LeaveRequestInput {\n  startDate: string;\n  endDate: string;\n  reason: string;\n}\n\nexport interface LeaveQuota {\n  employeeId: string;\n  year: number;\n  totalDays: number;\n  usedDays: number;\n  remainingDays: number;\n  createdAt: string;\n}\n\n\nexport class APIError extends Error {\n  constructor(\n    public status: number,\n    public code: string,\n    message: string,\n  ) {\n    super(message);\n  }\n}\n\n/** Calls the Go API through the Next rewrite. `actorId` is who the demo user picked. */\nexport async function api<T>(path: string, actorId: string, init: RequestInit = {}): Promise<T> {\n  const response = await fetch(`/api/v1${path}`, {\n    ...init,\n    headers: { \"Content-Type\": \"application/json\", \"X-Actor-Id\": actorId, ...init.headers },\n  });\n  const body = await response.json().catch(() => ({}));\n  if (!response.ok) {\n    throw new APIError(response.status, body.code ?? \"UNKNOWN\", body.message ?? \"Permintaan gagal.\");\n  }\n  return (body as { data: T }).data;\n}\n\nexport function listEmployees(): Promise<Employee[]> {\n  return api<Employee[]>(\"/employees\", \"\");\n}\n\nexport function listLeaveRequests(actorId: string): Promise<LeaveRequest[]> {\n  return api<LeaveRequest[]>(\"/leave-requests\", actorId);\n}\n\nexport function listLeaveQuotas(actorId: string, year?: number): Promise<LeaveQuota[]> {\n  const qs = year ? `?year=${year}` : \"\";\n  return api<LeaveQuota[]>(`/leave-quotas${qs}`, actorId);\n}\n\n\n/** LV-001 Ajukan permintaan cuti */\nexport function submitLeaveRequest(actorId: string, input: LeaveRequestInput): Promise<LeaveRequest> {\n  return api<LeaveRequest>(\"/leave-requests\", actorId, { method: \"POST\", body: JSON.stringify(input) });\n}\n\n/** LV-002 Tinjau permintaan cuti, approve branch (recorded by LV-003) */\nexport function approveLeaveRequest(actorId: string, id: string): Promise<LeaveRequest> {\n  return api<LeaveRequest>(`/leave-requests/${id}/approve`, actorId, { method: \"POST\", body: \"{}\" });\n}\n\n/** LV-002 Tinjau permintaan cuti, reject branch (recorded by LV-004) */\nexport function rejectLeaveRequest(actorId: string, id: string, note: string): Promise<LeaveRequest> {\n  return api<LeaveRequest>(`/leave-requests/${id}/reject`, actorId, {\n    method: \"POST\",\n    body: JSON.stringify({ note }),\n  });\n}\n",
+      "source_path": "frontend/lib/api.ts",
+      "layer": "frontend",
+      "type": "ts",
+      "domain": "leave",
+      "bpmn_ids": [
+        "LV-001",
+        "LV-002",
+        "LV-003",
+        "LV-004"
+      ],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:27:frontend/next-env.d.ts",
+      "content": "/// <reference types=\"next\" />\n/// <reference types=\"next/image-types/global\" />\nimport \"./.next/types/routes.d.ts\";\nimport \"./.next/types/root-params.d.ts\";\n\n// NOTE: This file should not be edited\n// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.\n",
+      "source_path": "frontend/next-env.d.ts",
+      "layer": "frontend",
+      "type": "ts",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:28:frontend/next.config.ts",
+      "content": "import type { NextConfig } from \"next\";\n\nconst apiOrigin = process.env.API_ORIGIN ?? \"http://127.0.0.1:8080\";\n\nconst nextConfig: NextConfig = {\n  // The browser only talks to Next; /api is passed through to the Go backend.\n  async rewrites() {\n    return [{ source: \"/api/:path*\", destination: `${apiOrigin}/api/:path*` }];\n  },\n};\n\nexport default nextConfig;\n",
+      "source_path": "frontend/next.config.ts",
+      "layer": "frontend",
+      "type": "ts",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    },
+    {
+      "id": "chunk:29:frontend/vitest.setup.ts",
+      "content": "import \"@testing-library/jest-dom/vitest\";\n",
+      "source_path": "frontend/vitest.setup.ts",
+      "layer": "frontend",
+      "type": "ts",
+      "domain": "leave",
+      "bpmn_ids": [],
+      "metadata": {},
+      "score": null
+    }
+  ]
+}

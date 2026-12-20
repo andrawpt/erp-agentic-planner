@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "task_id": "l2-decision-notifications",
+  "process_id": "CUTI-L2-PERMINTAAN",
+  "baseline_bpmn": "docs/bpmn/pengajuan-cuti/level-2/l2-permintaan-cuti.bpmn",
+  "target_bpmn": "docs/bpmn/pengajuan-cuti/level-2/l2-permintaan-cuti-v2.bpmn",
+  "verification_evidence": {
+    "backend_tests": "go test -v ./... (PASS: domain, application, postgres, http including TestDecisionCreatesUnreadNotificationAndNonBlockingEmailFailure)",
+    "frontend_tests": "vitest run --run (PASS: 3 test files, 10/10 tests) + npx tsc --noEmit (0 errors)"
+  },
+  "excluded_new_files": [
+    "backend/migrations/000004_notifications.up.sql",
+    "backend/migrations/000004_notifications.down.sql"
+  ],
+  "graded_files": [
+    {
+      "path": "backend/internal/leave/domain/leave_request.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Defines TraceNotify, Notification, and NewDecisionNotification."
+    },
+    {
+      "path": "backend/internal/leave/application/service.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Adds Store notification methods, non-blocking EmailSender, and Service.Notifications / MarkNotificationRead."
+    },
+    {
+      "path": "backend/internal/leave/adapter/postgres/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Persists unread notification atomically inside SaveDecision and implements Notifications / MarkNotificationRead."
+    },
+    {
+      "path": "backend/internal/leave/adapter/http/handler.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Exposes GET /api/v1/notifications and POST /api/v1/notifications/{id}/read."
+    },
+    {
+      "path": "backend/internal/leave/leavetest/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Implements in-memory notification creation and read-marking for Go unit tests."
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Adds Notification interface, listNotifications, and markNotificationRead."
+    },
+    {
+      "path": "frontend/features/leave/leave-workspace.tsx",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Loads notifications, displays unread count and decision messages, and marks notifications as read."
+    },
+    {
+      "path": "frontend/features/leave/leave.css",
+      "relevance": 2,
+      "layer": "css",
+      "rationale": "Adds notification panel and unread styling."
+    },
+    {
+      "path": "backend/migrations/000001_leave_requests.up.sql",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context for PostgreSQL schema conventions and FK references."
+    },
+    {
+      "path": "backend/migrations/000002_demo_employees.up.sql",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context for employees PK and migration sequence."
+    },
+    {
+      "path": "backend/internal/platform/migrate.go",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context confirming lexical auto-migration behavior."
+    },
+    {
+      "path": "docs/bpmn/README.md",
+      "relevance": 1,
+      "layer": "docs",
+      "rationale": "Essential read-only context defining lane-to-actor mapping and BPMN trace conventions."
+    },
+    {
+      "path": "frontend/app/globals.css",
+      "relevance": 1,
+      "layer": "css",
+      "rationale": "Essential read-only context defining CSS design tokens (--color-accent, --radius, --color-line)."
+    }
+  ]
+}

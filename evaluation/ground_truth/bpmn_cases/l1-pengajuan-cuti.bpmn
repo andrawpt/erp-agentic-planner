@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="DEF-CUTI-L1-PENGAJUAN" targetNamespace="https://simple-cuti.local/bpmn">
+  <bpmn:collaboration id="COLLAB-CUTI-L1-PENGAJUAN">
+    <bpmn:participant id="PART-CUTI-L1-PENGAJUAN" name="Pengajuan cuti" processRef="CUTI-L1-PENGAJUAN"/>
+  </bpmn:collaboration>
+  <bpmn:process id="CUTI-L1-PENGAJUAN" name="Pengajuan cuti" isExecutable="false">
+    <bpmn:laneSet id="LANESET-CUTI-L1-PENGAJUAN">
+      <bpmn:lane id="LANE-L1-EMPLOYEE" name="Karyawan">
+        <bpmn:flowNodeRef>L1-START</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L1-01</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L1-03</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LANE-L1-APP" name="Simple Cuti">
+        <bpmn:flowNodeRef>L1-02</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-L1-DECISION</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L1-04</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-L1-MERGE</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L1-05</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L1-END</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="L1-START" name="Karyawan perlu cuti">
+      <bpmn:outgoing>FLOW-L1-01</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:manualTask id="L1-01" name="Sepakati jadwal dengan tim">
+      <bpmn:incoming>FLOW-L1-01</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-02</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:callActivity id="L1-02" name="Proses permintaan cuti" calledElement="CUTI-L2-PERMINTAAN">
+      <bpmn:incoming>FLOW-L1-02</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-03</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:exclusiveGateway id="GW-L1-DECISION" name="Disetujui?" default="FLOW-L1-05">
+      <bpmn:incoming>FLOW-L1-03</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-04</bpmn:outgoing>
+      <bpmn:outgoing>FLOW-L1-05</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:manualTask id="L1-03" name="Jalani cuti">
+      <bpmn:incoming>FLOW-L1-04</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-06</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:manualTask id="L1-04" name="Atur ulang rencana cuti">
+      <bpmn:incoming>FLOW-L1-05</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-07</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:exclusiveGateway id="GW-L1-MERGE">
+      <bpmn:incoming>FLOW-L1-06</bpmn:incoming>
+      <bpmn:incoming>FLOW-L1-07</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-08</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:manualTask id="L1-05" name="Kembali bekerja">
+      <bpmn:incoming>FLOW-L1-08</bpmn:incoming>
+      <bpmn:outgoing>FLOW-L1-09</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:endEvent id="L1-END" name="Pengajuan cuti selesai">
+      <bpmn:incoming>FLOW-L1-09</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="FLOW-L1-01" sourceRef="L1-START" targetRef="L1-01"/>
+    <bpmn:sequenceFlow id="FLOW-L1-02" sourceRef="L1-01" targetRef="L1-02"/>
+    <bpmn:sequenceFlow id="FLOW-L1-03" sourceRef="L1-02" targetRef="GW-L1-DECISION"/>
+    <bpmn:sequenceFlow id="FLOW-L1-04" name="Ya" sourceRef="GW-L1-DECISION" targetRef="L1-03">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">keputusan == "disetujui"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="FLOW-L1-05" name="Tidak" sourceRef="GW-L1-DECISION" targetRef="L1-04"/>
+    <bpmn:sequenceFlow id="FLOW-L1-06" sourceRef="L1-03" targetRef="GW-L1-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-L1-07" sourceRef="L1-04" targetRef="GW-L1-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-L1-08" sourceRef="GW-L1-MERGE" targetRef="L1-05"/>
+    <bpmn:sequenceFlow id="FLOW-L1-09" sourceRef="L1-05" targetRef="L1-END"/>
+    <bpmn:textAnnotation id="NOTE-L1-01"><bpmn:text>Di luar aplikasi: dibicarakan langsung dengan tim sebelum mengajukan.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-L1-01-LINK" sourceRef="L1-01" targetRef="NOTE-L1-01"/>
+    <bpmn:textAnnotation id="NOTE-L1-02"><bpmn:text>Semua langkah di aplikasi (ajukan, tinjau, setujui atau tolak) dirinci di L2.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-L1-02-LINK" sourceRef="L1-02" targetRef="NOTE-L1-02"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="DIAGRAM-CUTI-L1-PENGAJUAN">
+    <bpmndi:BPMNPlane id="PLANE-CUTI-L1-PENGAJUAN" bpmnElement="COLLAB-CUTI-L1-PENGAJUAN">
+      <bpmndi:BPMNShape id="PART-CUTI-L1-PENGAJUAN_di" bpmnElement="PART-CUTI-L1-PENGAJUAN" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="1400" height="380"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-L1-EMPLOYEE_di" bpmnElement="LANE-L1-EMPLOYEE" isHorizontal="true">
+        <dc:Bounds x="190" y="80" width="1370" height="180"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-L1-APP_di" bpmnElement="LANE-L1-APP" isHorizontal="true">
+        <dc:Bounds x="190" y="260" width="1370" height="200"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-START_di" bpmnElement="L1-START">
+        <dc:Bounds x="232" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="226" y="194" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-01_di" bpmnElement="L1-01">
+        <dc:Bounds x="360" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-02_di" bpmnElement="L1-02" isExpanded="false">
+        <dc:Bounds x="530" y="320" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-L1-DECISION_di" bpmnElement="GW-L1-DECISION" isMarkerVisible="true">
+        <dc:Bounds x="735" y="335" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="643" y="377" width="86" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-03_di" bpmnElement="L1-03">
+        <dc:Bounds x="870" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-04_di" bpmnElement="L1-04">
+        <dc:Bounds x="870" y="380" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-L1-MERGE_di" bpmnElement="GW-L1-MERGE" isMarkerVisible="true">
+        <dc:Bounds x="1075" y="335" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-05_di" bpmnElement="L1-05">
+        <dc:Bounds x="1210" y="320" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L1-END_di" bpmnElement="L1-END">
+        <dc:Bounds x="1422" y="342" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1380" y="384" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="FLOW-L1-01_di" bpmnElement="FLOW-L1-01">
+        <di:waypoint x="268" y="170"/>
+        <di:waypoint x="360" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-02_di" bpmnElement="FLOW-L1-02">
+        <di:waypoint x="480" y="170"/>
+        <di:waypoint x="505" y="170"/>
+        <di:waypoint x="505" y="360"/>
+        <di:waypoint x="530" y="360"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-03_di" bpmnElement="FLOW-L1-03">
+        <di:waypoint x="650" y="360"/>
+        <di:waypoint x="735" y="360"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-04_di" bpmnElement="FLOW-L1-04">
+        <di:waypoint x="760" y="335"/>
+        <di:waypoint x="760" y="170"/>
+        <di:waypoint x="870" y="170"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="245" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-05_di" bpmnElement="FLOW-L1-05">
+        <di:waypoint x="760" y="385"/>
+        <di:waypoint x="760" y="420"/>
+        <di:waypoint x="870" y="420"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="395" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-06_di" bpmnElement="FLOW-L1-06">
+        <di:waypoint x="990" y="170"/>
+        <di:waypoint x="1100" y="170"/>
+        <di:waypoint x="1100" y="335"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-07_di" bpmnElement="FLOW-L1-07">
+        <di:waypoint x="990" y="420"/>
+        <di:waypoint x="1100" y="420"/>
+        <di:waypoint x="1100" y="385"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-08_di" bpmnElement="FLOW-L1-08">
+        <di:waypoint x="1125" y="360"/>
+        <di:waypoint x="1210" y="360"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-L1-09_di" bpmnElement="FLOW-L1-09">
+        <di:waypoint x="1330" y="360"/>
+        <di:waypoint x="1422" y="360"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-L1-01_di" bpmnElement="NOTE-L1-01">
+        <dc:Bounds x="300" y="20" width="240" height="44"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-L1-01-LINK_di" bpmnElement="NOTE-L1-01-LINK">
+        <di:waypoint x="420" y="130"/>
+        <di:waypoint x="420" y="64"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-L1-02_di" bpmnElement="NOTE-L1-02">
+        <dc:Bounds x="470" y="480" width="240" height="44"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-L1-02-LINK_di" bpmnElement="NOTE-L1-02-LINK">
+        <di:waypoint x="590" y="400"/>
+        <di:waypoint x="590" y="480"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

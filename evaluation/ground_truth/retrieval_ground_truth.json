@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "task_id": "annual-leave-quota",
+  "process_id": "CUTI-L1-PENGAJUAN",
+  "baseline_bpmn": "docs/bpmn/pengajuan-cuti/level-1/l1-pengajuan-cuti.bpmn",
+  "target_bpmn": "docs/bpmn/pengajuan-cuti/level-1/l1-pengajuan-cuti-update-1-act.bpmn",
+  "verification_evidence": {
+    "backend_tests": "go test -v ./... (PASS: domain, application, postgres, http including TestQuotaGrantedOnSubmitDeductedOnApproveAndRolledBackWhenInsufficient)",
+    "frontend_tests": "vitest run (PASS: 3 test files, 10/10 tests) + npx tsc --noEmit (0 errors)"
+  },
+  "relevance_scale": {
+    "2": "Must-Edit Core File (directly modified in the verified, test-passing implementation)",
+    "1": "Essential Read-Only Context File (not edited, but required to verify schema conventions, migration sequence, actor rules, or CSS tokens)",
+    "0": "Irrelevant / Noise File (all other baseline repository files)"
+  },
+  "excluded_new_files": [
+    "backend/migrations/000003_leave_quotas.up.sql",
+    "backend/migrations/000003_leave_quotas.down.sql"
+  ],
+  "graded_files": [
+    {
+      "path": "backend/internal/leave/domain/leave_request.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Defines AnnualQuotaDays=12, ErrInsufficientQuota, and LeaveQuota domain model."
+    },
+    {
+      "path": "backend/internal/leave/application/service.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Extends Store interface with Quotas(...) and adds Service.Quotas use case."
+    },
+    {
+      "path": "backend/internal/leave/adapter/postgres/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Implements ensureQuota in Create, atomic quota check/deduction in SaveDecision tx, and Quotas query."
+    },
+    {
+      "path": "backend/internal/leave/adapter/http/handler.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Registers GET /api/v1/leave-quotas and maps ErrInsufficientQuota to HTTP 422 INSUFFICIENT_QUOTA."
+    },
+    {
+      "path": "backend/internal/leave/leavetest/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Implements in-memory quota tracking and atomic approval deduction for Go unit tests."
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Adds LeaveQuota interface and listLeaveQuotas API client function."
+    },
+    {
+      "path": "frontend/features/leave/leave-workspace.tsx",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Fetches leave quotas in parallel with requests, renders employee quota banner, and passes quotas to LeaveReviewPanel."
+    },
+    {
+      "path": "frontend/features/leave/leave-review-panel.tsx",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Displays requester's remaining annual quota per startDate calendar year alongside approve/reject controls."
+    },
+    {
+      "path": "frontend/features/leave/leave.css",
+      "relevance": 2,
+      "layer": "frontend",
+      "rationale": "Adds .leave-quota-banner and .leave-review__quota styles."
+    },
+    {
+      "path": "backend/migrations/000001_leave_requests.up.sql",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context for PostgreSQL schema conventions, column types, and migration 000001."
+    },
+    {
+      "path": "backend/migrations/000002_demo_employees.up.sql",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context confirming employees table PK and proving next migration must be 000003."
+    },
+    {
+      "path": "backend/internal/platform/migrate.go",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context confirming lexical auto-migration behavior for .up.sql files."
+    },
+    {
+      "path": "docs/bpmn/README.md",
+      "relevance": 1,
+      "layer": "docs",
+      "rationale": "Essential read-only context defining lane-to-actor mapping and BPMN trace IDs (LV-001/LV-003/LV-004)."
+    },
+    {
+      "path": "frontend/app/globals.css",
+      "relevance": 1,
+      "layer": "css",
+      "rationale": "Essential read-only context defining CSS custom property design tokens (--color-accent, --radius, --color-line)."
+    }
+  ]
+}

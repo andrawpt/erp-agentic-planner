@@ -1,0 +1,209 @@
+{
+  "evaluation_mode": "hybrid_llm_semantic",
+  "macro_avg_f1": 0.5185,
+  "invariants_passed": "3/3",
+  "overall_score_100": 60.75,
+  "overall_score_10": 6.08,
+  "strict_score_100": 55.25,
+  "weights": {
+    "plan_status": 10.0,
+    "files_changed": 25.0,
+    "database": 15.0,
+    "api": 15.0,
+    "code_symbols": 15.0,
+    "invariants": 20.0
+  },
+  "dimension_scores": {
+    "plan_status": 100.0,
+    "files_changed": 20.0,
+    "database": 90.0,
+    "api": 81.67,
+    "code_symbols": 0.0,
+    "invariants": 100.0
+  },
+  "details": {
+    "plan_status": {
+      "predicted": "READY",
+      "ground_truth": "READY",
+      "match": true
+    },
+    "files_changed": {
+      "database": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/internal/leave/adapter/postgres/store.go",
+          "backend/internal/leave/domain/leave_request.go",
+          "backend/internal/leave/leavetest/store.go"
+        ],
+        "extra": [
+          "src/api/leaveApi.ts",
+          "src/routes/leaveRoutes.ts",
+          "src/services/leaveRequestService.ts",
+          "src/types/leave.ts",
+          "src/utils/errors.ts"
+        ]
+      },
+      "frontend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [],
+        "extra": [
+          "src/components/leave/LeaveRequestForm.tsx"
+        ]
+      }
+    },
+    "database": {
+      "tables": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "columns": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "migration_flags_score": 0.5
+    },
+    "api": {
+      "endpoints": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6667,
+        "matched": [
+          "POST /api/v1/leave-requests"
+        ],
+        "missing": [],
+        "extra": [
+          "GET /quota/me"
+        ],
+        "semantic_matches": [
+          {
+            "gt": "POST /api/v1/leave-requests",
+            "pred": "POST /api/v1/leave/requests",
+            "reason": "Both are POST endpoints for creating leave requests; the path difference (leave-requests vs leave/requests) is a trivial routing variation."
+          }
+        ]
+      },
+      "error_codes": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [
+          "INSUFFICIENT_QUOTA"
+        ],
+        "missing": [],
+        "extra": []
+      }
+    },
+    "code_symbols": {
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "Create",
+          "ErrInsufficientQuota",
+          "TraceQuotaCheck",
+          "ensureQuota"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [],
+        "extra": [
+          "LeaveQuotaSummary"
+        ]
+      }
+    },
+    "invariants": {
+      "single_transaction_atomic": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "new_entity_initialized": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "has_read_display_symmetry": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      }
+    }
+  },
+  "llm_matcher": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+  },
+  "file_hallucination": {
+    "checked_files_total": 6,
+    "grounded_files": [],
+    "hallucinated_files": [
+      "src/api/leaveApi.ts",
+      "src/components/leave/LeaveRequestForm.tsx",
+      "src/routes/leaveRoutes.ts",
+      "src/services/leaveRequestService.ts",
+      "src/types/leave.ts",
+      "src/utils/errors.ts"
+    ],
+    "file_hallucination_rate": 1.0
+  },
+  "patch_applicability": {
+    "total_existing_file_diffs": 6,
+    "applicable_diffs": [],
+    "failed_diffs": [
+      {
+        "file": "src/services/leaveRequestService.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp713hisb2/_candidate.patch:9"
+      },
+      {
+        "file": "src/routes/leaveRoutes.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp713hisb2/_candidate.patch:10"
+      },
+      {
+        "file": "src/utils/errors.ts",
+        "reason": "error: src/utils/errors.ts: No such file or directory"
+      },
+      {
+        "file": "src/api/leaveApi.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp713hisb2/_candidate.patch:11"
+      },
+      {
+        "file": "src/types/leave.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp713hisb2/_candidate.patch:21"
+      },
+      {
+        "file": "src/components/leave/LeaveRequestForm.tsx",
+        "reason": "error: src/components/leave/LeaveRequestForm.tsx: No such file or directory"
+      }
+    ],
+    "patch_applicability_rate": 0.0
+  }
+}

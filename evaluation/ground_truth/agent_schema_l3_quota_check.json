@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0",
+  "source": "execution_verified_ground_truth",
+  "verification_evidence": {
+    "backend_tests": "go test -v ./... (PASS: domain, application, postgres, http including TestQuotaGrantedOnSubmitDeductedOnApproveAndRolledBackWhenInsufficient and TestSubmitInsufficientQuotaReturns422)",
+    "frontend_tests": "vitest run --run (PASS: 3 test files, 10/10 tests) + npx tsc --noEmit (0 errors)"
+  },
+  "task_id": "l3-submit-quota-check",
+  "process_id": "CUTI-L3-AJUKAN",
+  "plan_status": "READY",
+  "bpmn_elements_changed": [
+    "FLOW-CUTI-L3-AJUKAN-01B",
+    "FLOW-CUTI-L3-AJUKAN-02",
+    "FLOW-CUTI-L3-AJUKAN-03",
+    "L3S-QUOTA",
+    "NOTE-L3S-03"
+  ],
+  "files_changed": {
+    "database": [],
+    "backend": [
+      "backend/internal/leave/domain/leave_request.go",
+      "backend/internal/leave/adapter/postgres/store.go",
+      "backend/internal/leave/leavetest/store.go"
+    ],
+    "frontend": [],
+    "other": [
+      "backend/internal/leave/application/service_test.go",
+      "backend/internal/leave/adapter/http/handler_test.go"
+    ]
+  },
+  "database": {
+    "tables": [],
+    "columns": [],
+    "has_forward_migration": false,
+    "has_rollback_migration": false
+  },
+  "api": {
+    "endpoints": [
+      "POST /api/v1/leave-requests"
+    ],
+    "error_codes": [
+      "INSUFFICIENT_QUOTA"
+    ],
+    "http_statuses": [
+      422
+    ]
+  },
+  "code_symbols": {
+    "backend": [
+      "TraceQuotaCheck",
+      "Create",
+      "ensureQuota",
+      "ErrInsufficientQuota"
+    ],
+    "frontend": []
+  },
+  "workflow": {
+    "states": [
+      "SUBMITTED"
+    ],
+    "numeric_rules": [
+      12
+    ]
+  },
+  "invariants": {
+    "single_transaction_atomic": true,
+    "new_entity_initialized": true,
+    "has_read_display_symmetry": true
+  }
+}

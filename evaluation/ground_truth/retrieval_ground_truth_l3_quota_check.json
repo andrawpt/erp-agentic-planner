@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "task_id": "l3-submit-quota-check",
+  "process_id": "CUTI-L3-AJUKAN",
+  "baseline_bpmn": "docs/bpmn/pengajuan-cuti/level-3/l3-ajukan-permintaan-cuti.bpmn",
+  "target_bpmn": "docs/bpmn/pengajuan-cuti/level-3/l3-ajukan-cuti-v2.bpmn",
+  "verification_evidence": {
+    "backend_tests": "go test -v ./... (PASS: domain, application, postgres, http including TestQuotaGrantedOnSubmitDeductedOnApproveAndRolledBackWhenInsufficient and TestSubmitInsufficientQuotaReturns422)",
+    "frontend_tests": "vitest run --run (PASS: 3 test files, 10/10 tests) + npx tsc --noEmit (0 errors)"
+  },
+  "excluded_new_files": [],
+  "graded_files": [
+    {
+      "path": "backend/internal/leave/domain/leave_request.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Defines TraceQuotaCheck (L3S-QUOTA) and ErrInsufficientQuota."
+    },
+    {
+      "path": "backend/internal/leave/adapter/postgres/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Implements L3S-QUOTA remaining quota check inside Create transaction before inserting leave_request."
+    },
+    {
+      "path": "backend/internal/leave/leavetest/store.go",
+      "relevance": 2,
+      "layer": "backend",
+      "rationale": "Implements in-memory quota check in Create for Go unit tests."
+    },
+    {
+      "path": "backend/internal/leave/application/service.go",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context showing Service.Submit delegates to Store.Create."
+    },
+    {
+      "path": "backend/internal/leave/adapter/http/handler.go",
+      "relevance": 1,
+      "layer": "backend",
+      "rationale": "Essential read-only context confirming POST /api/v1/leave-requests and ErrInsufficientQuota -> HTTP 422 mapping already exist."
+    },
+    {
+      "path": "frontend/features/leave/leave-request-form.tsx",
+      "relevance": 1,
+      "layer": "frontend",
+      "rationale": "Essential read-only context confirming form already renders APIError.message on submit failure."
+    }
+  ]
+}

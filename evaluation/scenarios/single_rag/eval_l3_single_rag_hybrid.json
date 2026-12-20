@@ -1,0 +1,171 @@
+{
+  "evaluation_mode": "hybrid_llm_semantic",
+  "macro_avg_f1": 0.5556,
+  "invariants_passed": "3/3",
+  "overall_score_100": 64.0,
+  "overall_score_10": 6.4,
+  "strict_score_100": 64.0,
+  "weights": {
+    "plan_status": 10.0,
+    "files_changed": 25.0,
+    "database": 15.0,
+    "api": 15.0,
+    "code_symbols": 15.0,
+    "invariants": 20.0
+  },
+  "dimension_scores": {
+    "plan_status": 100.0,
+    "files_changed": 55.0,
+    "database": 90.0,
+    "api": 0.0,
+    "code_symbols": 45.0,
+    "invariants": 100.0
+  },
+  "details": {
+    "plan_status": {
+      "predicted": "READY",
+      "ground_truth": "READY",
+      "match": true
+    },
+    "files_changed": {
+      "database": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/internal/leave/adapter/postgres/store.go",
+          "backend/internal/leave/domain/leave_request.go",
+          "backend/internal/leave/leavetest/store.go"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      }
+    },
+    "database": {
+      "tables": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "columns": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      },
+      "migration_flags_score": 0.5
+    },
+    "api": {
+      "endpoints": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "POST /api/v1/leave-requests"
+        ],
+        "extra": []
+      },
+      "error_codes": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "INSUFFICIENT_QUOTA"
+        ],
+        "extra": []
+      }
+    },
+    "code_symbols": {
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "Create",
+          "ErrInsufficientQuota",
+          "TraceQuotaCheck",
+          "ensureQuota"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [],
+        "missing": [],
+        "extra": []
+      }
+    },
+    "invariants": {
+      "single_transaction_atomic": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "new_entity_initialized": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "has_read_display_symmetry": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      }
+    }
+  },
+  "llm_matcher": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+  },
+  "file_hallucination": {
+    "checked_files_total": 0,
+    "grounded_files": [],
+    "hallucinated_files": [],
+    "file_hallucination_rate": 0.0
+  },
+  "patch_applicability": {
+    "total_existing_file_diffs": 3,
+    "applicable_diffs": [],
+    "failed_diffs": [
+      {
+        "file": "backend/internal/leave/adapter/postgres/store.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmplc04pjfy/_candidate.patch:15"
+      },
+      {
+        "file": "backend/internal/leave/leavetest/store.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmplc04pjfy/_candidate.patch:20"
+      },
+      {
+        "file": "backend/internal/leave/leavetest/store.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmplc04pjfy/_candidate.patch:13"
+      }
+    ],
+    "patch_applicability_rate": 0.0
+  }
+}

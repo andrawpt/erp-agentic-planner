@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="DEF-CUTI-L3-AJUKAN" targetNamespace="https://simple-cuti.local/bpmn">
+  <bpmn:collaboration id="COLLAB-CUTI-L3-AJUKAN">
+    <bpmn:participant id="PART-CUTI-L3-AJUKAN" name="Ajukan permintaan cuti" processRef="CUTI-L3-AJUKAN"/>
+  </bpmn:collaboration>
+  <bpmn:process id="CUTI-L3-AJUKAN" name="Ajukan permintaan cuti" isExecutable="false">
+    <bpmn:laneSet id="LANESET-CUTI-L3-AJUKAN">
+      <bpmn:lane id="LANE-CUTI-L3-AJUKAN-ACTOR" name="Karyawan">
+        <bpmn:flowNodeRef>CUTI-L3-AJUKAN-START</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-FORM</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-SHOW</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>CUTI-L3-AJUKAN-END</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LANE-CUTI-L3-AJUKAN-SYSTEM" name="Sistem">
+        <bpmn:flowNodeRef>L3S-CHECK</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-CUTI-L3-AJUKAN-CHECK</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-SAVE</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-LOG</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-CUTI-L3-AJUKAN-MERGE</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-NOT-EMPLOYEE</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>L3S-INVALID</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="CUTI-L3-AJUKAN-START" name="Karyawan membuka formulir cuti">
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-00</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="L3S-FORM" name="Isi tanggal dan alasan">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-00</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-01</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="L3S-CHECK" name="Periksa pengaju dan isian">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-01</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-02</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="GW-CUTI-L3-AJUKAN-CHECK" name="Pengajuan boleh disimpan?" default="FLOW-CUTI-L3-AJUKAN-12">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-02</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-03</bpmn:outgoing>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-11</bpmn:outgoing>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-12</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="L3S-SAVE" name="Simpan permintaan dengan status Menunggu">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-03</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-04</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="L3S-LOG" name="Catat riwayat pengajuan">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-04</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-05</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="GW-CUTI-L3-AJUKAN-MERGE">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-05</bpmn:incoming>
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-21</bpmn:incoming>
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-22</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-06</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="L3S-SHOW" name="Lihat hasil pengajuan">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-06</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-07</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="CUTI-L3-AJUKAN-END" name="Pengajuan diproses">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-07</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="L3S-NOT-EMPLOYEE" name="Tolak: hanya karyawan yang boleh mengajukan">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-11</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-21</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="L3S-INVALID" name="Minta karyawan memperbaiki isian">
+      <bpmn:incoming>FLOW-CUTI-L3-AJUKAN-12</bpmn:incoming>
+      <bpmn:outgoing>FLOW-CUTI-L3-AJUKAN-22</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-00" sourceRef="CUTI-L3-AJUKAN-START" targetRef="L3S-FORM"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-01" sourceRef="L3S-FORM" targetRef="L3S-CHECK"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-02" sourceRef="L3S-CHECK" targetRef="GW-CUTI-L3-AJUKAN-CHECK"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-03" name="Ya" sourceRef="GW-CUTI-L3-AJUKAN-CHECK" targetRef="L3S-SAVE">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">pengaju karyawan dan isian lengkap</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-04" sourceRef="L3S-SAVE" targetRef="L3S-LOG"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-05" sourceRef="L3S-LOG" targetRef="GW-CUTI-L3-AJUKAN-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-11" name="Bukan karyawan" sourceRef="GW-CUTI-L3-AJUKAN-CHECK" targetRef="L3S-NOT-EMPLOYEE">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">pengaju bukan karyawan</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-21" sourceRef="L3S-NOT-EMPLOYEE" targetRef="GW-CUTI-L3-AJUKAN-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-12" name="Isian salah" sourceRef="GW-CUTI-L3-AJUKAN-CHECK" targetRef="L3S-INVALID"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-22" sourceRef="L3S-INVALID" targetRef="GW-CUTI-L3-AJUKAN-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-06" sourceRef="GW-CUTI-L3-AJUKAN-MERGE" targetRef="L3S-SHOW"/>
+    <bpmn:sequenceFlow id="FLOW-CUTI-L3-AJUKAN-07" sourceRef="L3S-SHOW" targetRef="CUTI-L3-AJUKAN-END"/>
+    <bpmn:textAnnotation id="NOTE-L3S-01"><bpmn:text>Pengaju harus karyawan terdaftar, bukan atasan. Tanggal selesai tidak boleh sebelum tanggal mulai; paling lama 30 hari termasuk kedua ujung; alasan wajib, paling banyak 500 karakter.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-L3S-01-LINK" sourceRef="L3S-CHECK" targetRef="NOTE-L3S-01"/>
+    <bpmn:textAnnotation id="NOTE-L3S-02"><bpmn:text>Permintaan dan riwayatnya disimpan bersamaan: tidak boleh ada yang tersimpan sebagian.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-L3S-02-LINK" sourceRef="L3S-SAVE" targetRef="NOTE-L3S-02"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="DIAGRAM-CUTI-L3-AJUKAN">
+    <bpmndi:BPMNPlane id="PLANE-CUTI-L3-AJUKAN" bpmnElement="COLLAB-CUTI-L3-AJUKAN">
+      <bpmndi:BPMNShape id="PART-CUTI-L3-AJUKAN_di" bpmnElement="PART-CUTI-L3-AJUKAN" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="1570" height="480"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-CUTI-L3-AJUKAN-ACTOR_di" bpmnElement="LANE-CUTI-L3-AJUKAN-ACTOR" isHorizontal="true">
+        <dc:Bounds x="190" y="80" width="1540" height="180"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-CUTI-L3-AJUKAN-SYSTEM_di" bpmnElement="LANE-CUTI-L3-AJUKAN-SYSTEM" isHorizontal="true">
+        <dc:Bounds x="190" y="260" width="1540" height="300"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CUTI-L3-AJUKAN-START_di" bpmnElement="CUTI-L3-AJUKAN-START">
+        <dc:Bounds x="232" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="226" y="194" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-FORM_di" bpmnElement="L3S-FORM">
+        <dc:Bounds x="360" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-CHECK_di" bpmnElement="L3S-CHECK">
+        <dc:Bounds x="530" y="370" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-CUTI-L3-AJUKAN-CHECK_di" bpmnElement="GW-CUTI-L3-AJUKAN-CHECK" isMarkerVisible="true">
+        <dc:Bounds x="735" y="385" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="643" y="427" width="86" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-SAVE_di" bpmnElement="L3S-SAVE">
+        <dc:Bounds x="870" y="270" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-LOG_di" bpmnElement="L3S-LOG">
+        <dc:Bounds x="1040" y="270" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-CUTI-L3-AJUKAN-MERGE_di" bpmnElement="GW-CUTI-L3-AJUKAN-MERGE" isMarkerVisible="true">
+        <dc:Bounds x="1245" y="385" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-SHOW_di" bpmnElement="L3S-SHOW">
+        <dc:Bounds x="1380" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CUTI-L3-AJUKAN-END_di" bpmnElement="CUTI-L3-AJUKAN-END">
+        <dc:Bounds x="1592" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1550" y="194" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-NOT-EMPLOYEE_di" bpmnElement="L3S-NOT-EMPLOYEE">
+        <dc:Bounds x="870" y="370" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L3S-INVALID_di" bpmnElement="L3S-INVALID">
+        <dc:Bounds x="870" y="470" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-00_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-00">
+        <di:waypoint x="268" y="170"/>
+        <di:waypoint x="360" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-01_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-01">
+        <di:waypoint x="480" y="170"/>
+        <di:waypoint x="505" y="170"/>
+        <di:waypoint x="505" y="410"/>
+        <di:waypoint x="530" y="410"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-02_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-02">
+        <di:waypoint x="650" y="410"/>
+        <di:waypoint x="735" y="410"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-03_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-03">
+        <di:waypoint x="760" y="385"/>
+        <di:waypoint x="760" y="310"/>
+        <di:waypoint x="870" y="310"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="340" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-04_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-04">
+        <di:waypoint x="990" y="310"/>
+        <di:waypoint x="1040" y="310"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-05_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-05">
+        <di:waypoint x="1160" y="310"/>
+        <di:waypoint x="1270" y="310"/>
+        <di:waypoint x="1270" y="385"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-11_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-11">
+        <di:waypoint x="785" y="410"/>
+        <di:waypoint x="870" y="410"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="789" y="392" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-21_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-21">
+        <di:waypoint x="990" y="410"/>
+        <di:waypoint x="1245" y="410"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-12_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-12">
+        <di:waypoint x="760" y="435"/>
+        <di:waypoint x="760" y="510"/>
+        <di:waypoint x="870" y="510"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="465" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-22_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-22">
+        <di:waypoint x="990" y="510"/>
+        <di:waypoint x="1270" y="510"/>
+        <di:waypoint x="1270" y="435"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-06_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-06">
+        <di:waypoint x="1270" y="385"/>
+        <di:waypoint x="1270" y="170"/>
+        <di:waypoint x="1380" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-CUTI-L3-AJUKAN-07_di" bpmnElement="FLOW-CUTI-L3-AJUKAN-07">
+        <di:waypoint x="1500" y="170"/>
+        <di:waypoint x="1592" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-L3S-01_di" bpmnElement="NOTE-L3S-01">
+        <dc:Bounds x="470" y="580" width="240" height="84"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-L3S-01-LINK_di" bpmnElement="NOTE-L3S-01-LINK">
+        <di:waypoint x="590" y="450"/>
+        <di:waypoint x="590" y="580"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-L3S-02_di" bpmnElement="NOTE-L3S-02">
+        <dc:Bounds x="810" y="8" width="240" height="56"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-L3S-02-LINK_di" bpmnElement="NOTE-L3S-02-LINK">
+        <di:waypoint x="930" y="270"/>
+        <di:waypoint x="930" y="64"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

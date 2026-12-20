@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="DEF-CUTI-L2-PERMINTAAN" targetNamespace="https://simple-cuti.local/bpmn">
+  <bpmn:collaboration id="COLLAB-CUTI-L2-PERMINTAAN">
+    <bpmn:participant id="PART-CUTI-L2-PERMINTAAN" name="Permintaan cuti" processRef="CUTI-L2-PERMINTAAN"/>
+  </bpmn:collaboration>
+  <bpmn:process id="CUTI-L2-PERMINTAAN" name="Permintaan cuti" isExecutable="false">
+    <bpmn:laneSet id="LANESET-CUTI-L2-PERMINTAAN">
+      <bpmn:lane id="LANE-LV-EMPLOYEE" name="Karyawan">
+        <bpmn:flowNodeRef>LV-START</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>LV-001</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>LV-007</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>LV-END</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LANE-LV-MANAGER" name="Atasan">
+        <bpmn:flowNodeRef>LV-002</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-LV-DECISION</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LANE-LV-SYSTEM" name="Sistem">
+        <bpmn:flowNodeRef>LV-003</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>LV-004</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW-LV-MERGE</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="LV-START" name="Kebutuhan cuti muncul">
+      <bpmn:outgoing>FLOW-LV-001</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:callActivity id="LV-001" name="Ajukan permintaan cuti" calledElement="CUTI-L3-AJUKAN">
+      <bpmn:incoming>FLOW-LV-001</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-002</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:userTask id="LV-002" name="Tinjau permintaan cuti">
+      <bpmn:incoming>FLOW-LV-002</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-003</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="GW-LV-DECISION" name="Cuti disetujui?" default="FLOW-LV-005">
+      <bpmn:incoming>FLOW-LV-003</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-004</bpmn:outgoing>
+      <bpmn:outgoing>FLOW-LV-005</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:callActivity id="LV-003" name="Catat cuti disetujui" calledElement="CUTI-L3-SETUJUI">
+      <bpmn:incoming>FLOW-LV-004</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-006</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:callActivity id="LV-004" name="Catat penolakan cuti" calledElement="CUTI-L3-TOLAK">
+      <bpmn:incoming>FLOW-LV-005</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-007</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:exclusiveGateway id="GW-LV-MERGE">
+      <bpmn:incoming>FLOW-LV-006</bpmn:incoming>
+      <bpmn:incoming>FLOW-LV-007</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-008</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="LV-007" name="Lihat keputusan cuti">
+      <bpmn:incoming>FLOW-LV-008</bpmn:incoming>
+      <bpmn:outgoing>FLOW-LV-012</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="LV-END" name="Pengajuan cuti selesai">
+      <bpmn:incoming>FLOW-LV-012</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="FLOW-LV-001" sourceRef="LV-START" targetRef="LV-001"/>
+    <bpmn:sequenceFlow id="FLOW-LV-003" sourceRef="LV-002" targetRef="GW-LV-DECISION"/>
+    <bpmn:sequenceFlow id="FLOW-LV-004" name="Disetujui" sourceRef="GW-LV-DECISION" targetRef="LV-003">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">keputusan == "setujui"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="FLOW-LV-005" name="Ditolak" sourceRef="GW-LV-DECISION" targetRef="LV-004"/>
+    <bpmn:sequenceFlow id="FLOW-LV-006" sourceRef="LV-003" targetRef="GW-LV-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-LV-007" sourceRef="LV-004" targetRef="GW-LV-MERGE"/>
+    <bpmn:sequenceFlow id="FLOW-LV-002" sourceRef="LV-001" targetRef="LV-002"/>
+    <bpmn:sequenceFlow id="FLOW-LV-008" sourceRef="GW-LV-MERGE" targetRef="LV-007"/>
+    <bpmn:sequenceFlow id="FLOW-LV-012" sourceRef="LV-007" targetRef="LV-END"/>
+    <bpmn:textAnnotation id="NOTE-LV-001"><bpmn:text>Tanggal selesai tidak boleh sebelum tanggal mulai. Paling lama 30 hari dalam satu pengajuan, kedua ujung dihitung. Alasan wajib diisi.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-LV-001-LINK" sourceRef="LV-001" targetRef="NOTE-LV-001"/>
+    <bpmn:textAnnotation id="NOTE-LV-002"><bpmn:text>Atasan tidak boleh meninjau permintaannya sendiri.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-LV-002-LINK" sourceRef="LV-002" targetRef="NOTE-LV-002"/>
+    <bpmn:textAnnotation id="NOTE-LV-003"><bpmn:text>Keputusan hanya tersimpan kalau permintaan masih Menunggu; kalau atasan lain sudah memutuskan, ditolak.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-LV-003-LINK" sourceRef="LV-003" targetRef="NOTE-LV-003"/>
+    <bpmn:textAnnotation id="NOTE-LV-004"><bpmn:text>Penolakan wajib disertai catatan untuk karyawan.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-LV-004-LINK" sourceRef="LV-004" targetRef="NOTE-LV-004"/>
+    <bpmn:textAnnotation id="NOTE-LV-007"><bpmn:text>Daftar 'Permintaan saya' menampilkan status dan catatan atasan.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="NOTE-LV-007-LINK" sourceRef="LV-007" targetRef="NOTE-LV-007"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="DIAGRAM-CUTI-L2-PERMINTAAN">
+    <bpmndi:BPMNPlane id="PLANE-CUTI-L2-PERMINTAAN" bpmnElement="COLLAB-CUTI-L2-PERMINTAAN">
+      <bpmndi:BPMNShape id="PART-CUTI-L2-PERMINTAAN_di" bpmnElement="PART-CUTI-L2-PERMINTAAN" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="1380" height="620"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-LV-EMPLOYEE_di" bpmnElement="LANE-LV-EMPLOYEE" isHorizontal="true">
+        <dc:Bounds x="190" y="80" width="1350" height="180"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-LV-MANAGER_di" bpmnElement="LANE-LV-MANAGER" isHorizontal="true">
+        <dc:Bounds x="190" y="260" width="1350" height="180"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LANE-LV-SYSTEM_di" bpmnElement="LANE-LV-SYSTEM" isHorizontal="true">
+        <dc:Bounds x="190" y="440" width="1350" height="260"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-START_di" bpmnElement="LV-START">
+        <dc:Bounds x="232" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="226" y="194" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-001_di" bpmnElement="LV-001" isExpanded="false">
+        <dc:Bounds x="360" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-002_di" bpmnElement="LV-002">
+        <dc:Bounds x="530" y="310" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-LV-DECISION_di" bpmnElement="GW-LV-DECISION" isMarkerVisible="true">
+        <dc:Bounds x="735" y="325" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="695" y="293" width="130" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-003_di" bpmnElement="LV-003" isExpanded="false">
+        <dc:Bounds x="870" y="470" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-004_di" bpmnElement="LV-004" isExpanded="false">
+        <dc:Bounds x="870" y="590" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GW-LV-MERGE_di" bpmnElement="GW-LV-MERGE" isMarkerVisible="true">
+        <dc:Bounds x="1075" y="545" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-007_di" bpmnElement="LV-007">
+        <dc:Bounds x="1210" y="130" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="LV-END_di" bpmnElement="LV-END">
+        <dc:Bounds x="1422" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1380" y="194" width="120" height="27"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="FLOW-LV-001_di" bpmnElement="FLOW-LV-001">
+        <di:waypoint x="268" y="170"/>
+        <di:waypoint x="360" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-003_di" bpmnElement="FLOW-LV-003">
+        <di:waypoint x="650" y="350"/>
+        <di:waypoint x="735" y="350"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-004_di" bpmnElement="FLOW-LV-004">
+        <di:waypoint x="785" y="350"/>
+        <di:waypoint x="830" y="350"/>
+        <di:waypoint x="830" y="510"/>
+        <di:waypoint x="870" y="510"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="836" y="423" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-005_di" bpmnElement="FLOW-LV-005">
+        <di:waypoint x="760" y="375"/>
+        <di:waypoint x="760" y="630"/>
+        <di:waypoint x="870" y="630"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="495" width="78" height="14"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-006_di" bpmnElement="FLOW-LV-006">
+        <di:waypoint x="990" y="510"/>
+        <di:waypoint x="1100" y="510"/>
+        <di:waypoint x="1100" y="545"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-007_di" bpmnElement="FLOW-LV-007">
+        <di:waypoint x="990" y="630"/>
+        <di:waypoint x="1100" y="630"/>
+        <di:waypoint x="1100" y="595"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-002_di" bpmnElement="FLOW-LV-002">
+        <di:waypoint x="480" y="170"/>
+        <di:waypoint x="505" y="170"/>
+        <di:waypoint x="505" y="350"/>
+        <di:waypoint x="530" y="350"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-008_di" bpmnElement="FLOW-LV-008">
+        <di:waypoint x="1100" y="545"/>
+        <di:waypoint x="1100" y="170"/>
+        <di:waypoint x="1210" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="FLOW-LV-012_di" bpmnElement="FLOW-LV-012">
+        <di:waypoint x="1330" y="170"/>
+        <di:waypoint x="1422" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-LV-001_di" bpmnElement="NOTE-LV-001">
+        <dc:Bounds x="260" y="-6" width="240" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-LV-001-LINK_di" bpmnElement="NOTE-LV-001-LINK">
+        <di:waypoint x="420" y="130"/>
+        <di:waypoint x="420" y="64"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-LV-002_di" bpmnElement="NOTE-LV-002">
+        <dc:Bounds x="540" y="20" width="240" height="44"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-LV-002-LINK_di" bpmnElement="NOTE-LV-002-LINK">
+        <di:waypoint x="590" y="310"/>
+        <di:waypoint x="590" y="64"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-LV-003_di" bpmnElement="NOTE-LV-003">
+        <dc:Bounds x="810" y="8" width="240" height="56"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-LV-003-LINK_di" bpmnElement="NOTE-LV-003-LINK">
+        <di:waypoint x="930" y="470"/>
+        <di:waypoint x="930" y="64"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-LV-004_di" bpmnElement="NOTE-LV-004">
+        <dc:Bounds x="810" y="720" width="240" height="44"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-LV-004-LINK_di" bpmnElement="NOTE-LV-004-LINK">
+        <di:waypoint x="930" y="670"/>
+        <di:waypoint x="930" y="720"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="NOTE-LV-007_di" bpmnElement="NOTE-LV-007">
+        <dc:Bounds x="1210" y="20" width="240" height="44"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="NOTE-LV-007-LINK_di" bpmnElement="NOTE-LV-007-LINK">
+        <di:waypoint x="1270" y="130"/>
+        <di:waypoint x="1270" y="64"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

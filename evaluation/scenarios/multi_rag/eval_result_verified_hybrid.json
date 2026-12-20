@@ -1,0 +1,261 @@
+{
+  "evaluation_mode": "hybrid_llm_semantic",
+  "macro_avg_f1": 0.7688,
+  "invariants_passed": "2/3",
+  "overall_score_100": 77.34,
+  "overall_score_10": 7.73,
+  "strict_score_100": 77.34,
+  "weights": {
+    "plan_status": 10.0,
+    "files_changed": 25.0,
+    "database": 15.0,
+    "api": 15.0,
+    "code_symbols": 15.0,
+    "invariants": 20.0
+  },
+  "dimension_scores": {
+    "plan_status": 100.0,
+    "files_changed": 91.11,
+    "database": 96.36,
+    "api": 66.67,
+    "code_symbols": 45.17,
+    "invariants": 66.67
+  },
+  "details": {
+    "plan_status": {
+      "predicted": "READY",
+      "ground_truth": "READY",
+      "match": true
+    },
+    "files_changed": {
+      "database": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [
+          "backend/migrations/000003_leave_quotas.down.sql",
+          "backend/migrations/000003_leave_quotas.up.sql"
+        ],
+        "missing": [],
+        "extra": []
+      },
+      "backend": {
+        "precision": 1.0,
+        "recall": 0.8,
+        "f1": 0.8889,
+        "matched": [
+          "backend/internal/leave/adapter/http/handler.go",
+          "backend/internal/leave/adapter/postgres/store.go",
+          "backend/internal/leave/application/service.go",
+          "backend/internal/leave/domain/leave_request.go"
+        ],
+        "missing": [
+          "backend/internal/leave/leavetest/store.go"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.8889,
+        "matched": [
+          "frontend/features/leave/leave-review-panel.tsx",
+          "frontend/features/leave/leave-workspace.tsx",
+          "frontend/features/leave/leave.css",
+          "frontend/lib/api.ts"
+        ],
+        "missing": [],
+        "extra": [
+          "frontend/features/leave/leave-request-form.tsx"
+        ]
+      }
+    },
+    "database": {
+      "tables": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [
+          "leave_quotas"
+        ],
+        "missing": [],
+        "extra": []
+      },
+      "columns": {
+        "precision": 0.8333,
+        "recall": 1.0,
+        "f1": 0.9091,
+        "matched": [
+          "created_at",
+          "employee_id",
+          "total_days",
+          "used_days",
+          "year"
+        ],
+        "missing": [],
+        "extra": [
+          "updated_at"
+        ]
+      },
+      "migration_flags_score": 1.0
+    },
+    "api": {
+      "endpoints": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6667,
+        "matched": [
+          "GET /api/v1/leave-quotas"
+        ],
+        "missing": [
+          "POST /api/v1/leave-requests/{id}/approve"
+        ],
+        "extra": []
+      },
+      "error_codes": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6667,
+        "matched": [
+          "INSUFFICIENT_QUOTA"
+        ],
+        "missing": [],
+        "extra": [
+          "BAD_REQUEST"
+        ]
+      }
+    },
+    "code_symbols": {
+      "backend": {
+        "precision": 0.4,
+        "recall": 0.5714,
+        "f1": 0.4706,
+        "matched": [
+          "ErrInsufficientQuota",
+          "LeaveQuota",
+          "Quotas",
+          "SaveDecision"
+        ],
+        "missing": [
+          "AnnualQuotaDays",
+          "Create",
+          "ensureQuota"
+        ],
+        "extra": [
+          "DeductQuota",
+          "Register",
+          "RemainingDays",
+          "Review",
+          "Trace",
+          "list"
+        ]
+      },
+      "frontend": {
+        "precision": 0.3,
+        "recall": 0.75,
+        "f1": 0.4286,
+        "matched": [
+          "LeaveQuota",
+          "LeaveReviewPanel",
+          "LeaveWorkspace"
+        ],
+        "missing": [
+          "listLeaveQuotas"
+        ],
+        "extra": [
+          "Employee",
+          "LeaveRequest",
+          "LeaveRequestForm",
+          "QUOTA_YEAR",
+          "ReviewItem",
+          "getLeaveQuota",
+          "quotaDisplay"
+        ]
+      }
+    },
+    "invariants": {
+      "single_transaction_atomic": {
+        "predicted": false,
+        "ground_truth": true,
+        "match": false
+      },
+      "new_entity_initialized": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "has_read_display_symmetry": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      }
+    }
+  },
+  "llm_matcher": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+  },
+  "file_hallucination": {
+    "checked_files_total": 9,
+    "grounded_files": [
+      "backend/internal/leave/adapter/http/handler.go",
+      "backend/internal/leave/adapter/postgres/store.go",
+      "backend/internal/leave/application/service.go",
+      "backend/internal/leave/domain/leave_request.go",
+      "frontend/features/leave/leave-request-form.tsx",
+      "frontend/features/leave/leave-review-panel.tsx",
+      "frontend/features/leave/leave-workspace.tsx",
+      "frontend/features/leave/leave.css",
+      "frontend/lib/api.ts"
+    ],
+    "hallucinated_files": [],
+    "file_hallucination_rate": 0.0
+  },
+  "patch_applicability": {
+    "total_existing_file_diffs": 10,
+    "applicable_diffs": [],
+    "failed_diffs": [
+      {
+        "file": "backend/internal/leave/domain/leave_request.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:20"
+      },
+      {
+        "file": "backend/internal/leave/application/service.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:32"
+      },
+      {
+        "file": "backend/internal/leave/adapter/postgres/store.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:10"
+      },
+      {
+        "file": "backend/internal/leave/adapter/http/handler.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:42"
+      },
+      {
+        "file": "frontend/lib/api.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:19"
+      },
+      {
+        "file": "frontend/features/leave/leave-workspace.tsx",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:12"
+      },
+      {
+        "file": "frontend/features/leave/leave-request-form.tsx",
+        "reason": "error: patch fragment without header at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:11: @@ -10,6 +11,7 @@ interface LeaveRequestFormProps {"
+      },
+      {
+        "file": "frontend/features/leave/leave-review-panel.tsx",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:24"
+      },
+      {
+        "file": "frontend/features/leave/leave.css",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:29"
+      },
+      {
+        "file": "backend/internal/leave/application/service.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmphwfybmy_/_candidate.patch:23"
+      }
+    ],
+    "patch_applicability_rate": 0.0
+  }
+}

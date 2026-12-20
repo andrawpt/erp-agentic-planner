@@ -1,0 +1,97 @@
+{
+  "task_id": "l1-annual-leave-quota-deduction",
+  "ground_truth_file": "/Users/andrawpt/Documents/Lecture/enterprise-course/erp-agentic-planner/evaluation/ground_truth/retrieval_ground_truth.json",
+  "source": "converted_from_retrieval_comparison_graded.xlsx",
+  "single_rag": {
+    "retrieved_total": 17,
+    "relevant_gt_total": 14,
+    "core_gt_total": 9,
+    "context_precision_map_at_10": 0.6818,
+    "context_precision_map_all": 0.6877,
+    "context_recall_at_10": 0.5714,
+    "context_recall_all": 0.8571,
+    "core_recall_all": 1.0,
+    "ndcg_at_10": 0.6491,
+    "ndcg_all": 0.7788,
+    "mrr": 1.0,
+    "context_relevance": 0.7059,
+    "noise_ratio": 0.2941,
+    "full_visibility_rate": 0.7857,
+    "latency_ms": 0.31,
+    "matched_relevant": [
+      "backend/internal/leave/adapter/http/handler.go",
+      "backend/internal/leave/adapter/postgres/store.go",
+      "backend/internal/leave/application/service.go",
+      "backend/internal/leave/domain/leave_request.go",
+      "backend/internal/leave/leavetest/store.go",
+      "backend/migrations/000001_leave_requests.up.sql",
+      "docs/bpmn/README.md",
+      "frontend/app/globals.css",
+      "frontend/features/leave/leave-review-panel.tsx",
+      "frontend/features/leave/leave-workspace.tsx",
+      "frontend/features/leave/leave.css",
+      "frontend/lib/api.ts"
+    ],
+    "missing_relevant": [
+      "backend/internal/platform/migrate.go",
+      "backend/migrations/000002_demo_employees.up.sql"
+    ],
+    "noise_files": [
+      "README.md",
+      "backend/migrations/000001_leave_requests.down.sql",
+      "frontend/features/leave/leave-list.tsx",
+      "frontend/features/leave/leave-request-form.tsx",
+      "frontend/features/leave/status.ts"
+    ]
+  },
+  "multi_rag": {
+    "retrieved_total": 21,
+    "relevant_gt_total": 14,
+    "core_gt_total": 9,
+    "context_precision_map_at_10": 0.6818,
+    "context_precision_map_all": 0.7842,
+    "context_recall_at_10": 0.5714,
+    "context_recall_all": 1.0,
+    "core_recall_all": 1.0,
+    "ndcg_at_10": 0.6491,
+    "ndcg_all": 0.811,
+    "mrr": 1.0,
+    "context_relevance": 0.6667,
+    "noise_ratio": 0.3333,
+    "full_visibility_rate": 1.0,
+    "latency_ms": 27036.74,
+    "matched_relevant": [
+      "backend/internal/leave/adapter/http/handler.go",
+      "backend/internal/leave/adapter/postgres/store.go",
+      "backend/internal/leave/application/service.go",
+      "backend/internal/leave/domain/leave_request.go",
+      "backend/internal/leave/leavetest/store.go",
+      "backend/internal/platform/migrate.go",
+      "backend/migrations/000001_leave_requests.up.sql",
+      "backend/migrations/000002_demo_employees.up.sql",
+      "docs/bpmn/README.md",
+      "frontend/app/globals.css",
+      "frontend/features/leave/leave-review-panel.tsx",
+      "frontend/features/leave/leave-workspace.tsx",
+      "frontend/features/leave/leave.css",
+      "frontend/lib/api.ts"
+    ],
+    "missing_relevant": [],
+    "noise_files": [
+      "README.md",
+      "backend/cmd/api/main.go",
+      "backend/migrations/000001_leave_requests.down.sql",
+      "frontend/app/cuti/page.tsx",
+      "frontend/features/leave/leave-list.tsx",
+      "frontend/features/leave/leave-request-form.tsx",
+      "frontend/features/leave/status.ts"
+    ],
+    "researcher_inspected": [
+      "frontend/features/leave/leave.css",
+      "frontend/app/cuti/page.tsx",
+      "backend/internal/platform/migrate.go",
+      "backend/cmd/api/main.go",
+      "backend/migrations/000002_demo_employees.up.sql"
+    ]
+  }
+}

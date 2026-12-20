@@ -1,0 +1,263 @@
+{
+  "evaluation_mode": "hybrid_llm_semantic",
+  "macro_avg_f1": 0.3047,
+  "invariants_passed": "1/3",
+  "overall_score_100": 40.04,
+  "overall_score_10": 4.0,
+  "strict_score_100": 37.04,
+  "weights": {
+    "plan_status": 10.0,
+    "files_changed": 25.0,
+    "database": 15.0,
+    "api": 15.0,
+    "code_symbols": 15.0,
+    "invariants": 20.0
+  },
+  "dimension_scores": {
+    "plan_status": 100.0,
+    "files_changed": 35.0,
+    "database": 45.26,
+    "api": 0.0,
+    "code_symbols": 52.22,
+    "invariants": 33.33
+  },
+  "details": {
+    "plan_status": {
+      "predicted": "READY",
+      "ground_truth": "READY",
+      "match": true
+    },
+    "files_changed": {
+      "database": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/migrations/000004_notifications.down.sql",
+          "backend/migrations/000004_notifications.up.sql"
+        ],
+        "extra": [
+          "backend/migrations/000004_leave_notifications.down.sql",
+          "backend/migrations/000004_leave_notifications.up.sql"
+        ]
+      },
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/internal/leave/adapter/http/handler.go",
+          "backend/internal/leave/adapter/postgres/store.go",
+          "backend/internal/leave/application/service.go",
+          "backend/internal/leave/domain/leave_request.go",
+          "backend/internal/leave/leavetest/store.go"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [
+          "frontend/features/leave/leave-workspace.tsx",
+          "frontend/features/leave/leave.css",
+          "frontend/lib/api.ts"
+        ],
+        "missing": [],
+        "extra": []
+      }
+    },
+    "database": {
+      "tables": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "notifications"
+        ],
+        "extra": [
+          "leave_notifications"
+        ]
+      },
+      "columns": {
+        "precision": 0.75,
+        "recall": 0.5455,
+        "f1": 0.6316,
+        "matched": [
+          "created_at",
+          "employee_id",
+          "id",
+          "message",
+          "read_at",
+          "request_id"
+        ],
+        "missing": [
+          "end_date",
+          "is_read",
+          "review_note",
+          "start_date",
+          "status"
+        ],
+        "extra": [
+          "read",
+          "title"
+        ]
+      },
+      "migration_flags_score": 1.0
+    },
+    "api": {
+      "endpoints": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "GET /api/v1/notifications",
+          "POST /api/v1/notifications/{id}/read"
+        ],
+        "extra": []
+      },
+      "error_codes": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "NOT_FOUND"
+        ],
+        "extra": []
+      }
+    },
+    "code_symbols": {
+      "backend": {
+        "precision": 0.5,
+        "recall": 0.1429,
+        "f1": 0.2222,
+        "matched": [
+          "MarkNotificationRead"
+        ],
+        "missing": [
+          "EmailSender",
+          "NewDecisionNotification",
+          "Notification",
+          "SaveDecision",
+          "SendDecisionNotification",
+          "TraceNotify"
+        ],
+        "extra": [
+          "listLeaveNotifications"
+        ]
+      },
+      "frontend": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.8889,
+        "matched": [
+          "LeaveWorkspace",
+          "Notification",
+          "listNotifications",
+          "markNotificationRead"
+        ],
+        "missing": [],
+        "extra": [
+          "listLeaveQuotas"
+        ],
+        "semantic_matches": [
+          {
+            "gt": "Notification",
+            "pred": "LeaveNotification",
+            "reason": "Both represent the notification entity for leave requests; naming differs by specificity but serve the same role in the leave management feature."
+          },
+          {
+            "gt": "listNotifications",
+            "pred": "listLeaveNotifications",
+            "reason": "Both are functions to retrieve a list of leave notifications; the predicted version includes a domain prefix but is functionally identical."
+          }
+        ]
+      }
+    },
+    "invariants": {
+      "single_transaction_atomic": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "new_entity_initialized": {
+        "predicted": false,
+        "ground_truth": true,
+        "match": false
+      },
+      "has_read_display_symmetry": {
+        "predicted": false,
+        "ground_truth": true,
+        "match": false
+      }
+    }
+  },
+  "llm_matcher": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+  },
+  "file_hallucination": {
+    "checked_files_total": 3,
+    "grounded_files": [
+      "frontend/features/leave/leave-workspace.tsx",
+      "frontend/features/leave/leave.css",
+      "frontend/lib/api.ts"
+    ],
+    "hallucinated_files": [],
+    "file_hallucination_rate": 0.0
+  },
+  "patch_applicability": {
+    "total_existing_file_diffs": 11,
+    "applicable_diffs": [
+      "frontend/features/leave/leave.css"
+    ],
+    "failed_diffs": [
+      {
+        "file": "backend/internal/leave/domain/leave_request.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:28"
+      },
+      {
+        "file": "backend/internal/leave/application/service.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:11"
+      },
+      {
+        "file": "backend/internal/leave/adapter/postgres/store.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:10"
+      },
+      {
+        "file": "backend/internal/leave/application/service.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:11"
+      },
+      {
+        "file": "backend/internal/leave/application/service.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:14"
+      },
+      {
+        "file": "backend/internal/leave/adapter/http/handler.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:50"
+      },
+      {
+        "file": "backend/internal/leave/adapter/http/handler.go",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:14"
+      },
+      {
+        "file": "frontend/lib/api.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:21"
+      },
+      {
+        "file": "frontend/features/leave/leave-workspace.tsx",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:18"
+      },
+      {
+        "file": "backend/internal/leave/leavetest/store.go",
+        "reason": "error: patch fragment without header at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmp_mvkahg4/_candidate.patch:26: @@ -30,6 +37,7 @@ type Store struct {"
+      }
+    ],
+    "patch_applicability_rate": 0.0909
+  }
+}

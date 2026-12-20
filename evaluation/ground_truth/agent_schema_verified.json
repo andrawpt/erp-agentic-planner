@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0",
+  "source": "execution_verified_ground_truth",
+  "verification_evidence": {
+    "backend_tests": "go test -v ./... (PASS: domain, application, postgres, http including TestQuotaGrantedOnSubmitDeductedOnApproveAndRolledBackWhenInsufficient)",
+    "frontend_tests": "vitest run (PASS: 3 test files, 10/10 tests) + npx tsc --noEmit (0 errors)"
+  },
+  "task_id": "annual-leave-quota",
+  "process_id": "CUTI-L1-PENGAJUAN",
+  "plan_status": "READY",
+  "bpmn_elements_changed": [
+    "Activity_01mudu8",
+    "FLOW-L1-04",
+    "Flow_14oqijf",
+    "L1-03",
+    "TextAnnotation_0z4mij1"
+  ],
+  "files_changed": {
+    "database": [
+      "backend/migrations/000003_leave_quotas.up.sql",
+      "backend/migrations/000003_leave_quotas.down.sql"
+    ],
+    "backend": [
+      "backend/internal/leave/domain/leave_request.go",
+      "backend/internal/leave/application/service.go",
+      "backend/internal/leave/adapter/postgres/store.go",
+      "backend/internal/leave/adapter/http/handler.go",
+      "backend/internal/leave/leavetest/store.go"
+    ],
+    "frontend": [
+      "frontend/lib/api.ts",
+      "frontend/features/leave/leave-workspace.tsx",
+      "frontend/features/leave/leave-review-panel.tsx",
+      "frontend/features/leave/leave.css"
+    ],
+    "other": [
+      "backend/internal/leave/application/service_test.go"
+    ]
+  },
+  "database": {
+    "tables": [
+      "leave_quotas"
+    ],
+    "columns": [
+      "employee_id",
+      "year",
+      "total_days",
+      "used_days",
+      "created_at"
+    ],
+    "has_forward_migration": true,
+    "has_rollback_migration": true
+  },
+  "api": {
+    "endpoints": [
+      "GET /api/v1/leave-quotas",
+      "POST /api/v1/leave-requests/{id}/approve"
+    ],
+    "error_codes": [
+      "INSUFFICIENT_QUOTA"
+    ],
+    "http_statuses": [
+      422
+    ]
+  },
+  "code_symbols": {
+    "backend": [
+      "AnnualQuotaDays",
+      "ErrInsufficientQuota",
+      "LeaveQuota",
+      "Quotas",
+      "Create",
+      "SaveDecision",
+      "ensureQuota"
+    ],
+    "frontend": [
+      "LeaveQuota",
+      "listLeaveQuotas",
+      "LeaveWorkspace",
+      "LeaveReviewPanel"
+    ]
+  },
+  "workflow": {
+    "states": [
+      "SUBMITTED",
+      "APPROVED",
+      "REJECTED"
+    ],
+    "numeric_rules": [
+      12
+    ]
+  },
+  "invariants": {
+    "single_transaction_atomic": true,
+    "new_entity_initialized": true,
+    "has_read_display_symmetry": true
+  }
+}

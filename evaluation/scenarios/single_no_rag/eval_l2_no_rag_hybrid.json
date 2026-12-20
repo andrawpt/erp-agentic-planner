@@ -1,0 +1,256 @@
+{
+  "evaluation_mode": "hybrid_llm_semantic",
+  "macro_avg_f1": 0.2761,
+  "invariants_passed": "2/3",
+  "overall_score_100": 40.23,
+  "overall_score_10": 4.02,
+  "strict_score_100": 33.63,
+  "weights": {
+    "plan_status": 10.0,
+    "files_changed": 25.0,
+    "database": 15.0,
+    "api": 15.0,
+    "code_symbols": 15.0,
+    "invariants": 20.0
+  },
+  "dimension_scores": {
+    "plan_status": 100.0,
+    "files_changed": 0.0,
+    "database": 57.39,
+    "api": 44.0,
+    "code_symbols": 11.25,
+    "invariants": 66.67
+  },
+  "details": {
+    "plan_status": {
+      "predicted": "READY",
+      "ground_truth": "READY",
+      "match": true
+    },
+    "files_changed": {
+      "database": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/migrations/000004_notifications.down.sql",
+          "backend/migrations/000004_notifications.up.sql"
+        ],
+        "extra": []
+      },
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "backend/internal/leave/adapter/http/handler.go",
+          "backend/internal/leave/adapter/postgres/store.go",
+          "backend/internal/leave/application/service.go",
+          "backend/internal/leave/domain/leave_request.go",
+          "backend/internal/leave/leavetest/store.go"
+        ],
+        "extra": [
+          "src/api/leave.ts",
+          "src/routes/leave.routes.ts",
+          "src/services/leave.service.ts"
+        ]
+      },
+      "frontend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "frontend/features/leave/leave-workspace.tsx",
+          "frontend/features/leave/leave.css",
+          "frontend/lib/api.ts"
+        ],
+        "extra": [
+          "src/components/Layout.tsx",
+          "src/pages/MyRequestsPage.tsx"
+        ]
+      }
+    },
+    "database": {
+      "tables": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": [
+          "notifications"
+        ],
+        "missing": [],
+        "extra": []
+      },
+      "columns": {
+        "precision": 0.4167,
+        "recall": 0.4545,
+        "f1": 0.4348,
+        "matched": [
+          "created_at",
+          "id",
+          "is_read",
+          "message",
+          "read_at"
+        ],
+        "missing": [
+          "employee_id",
+          "end_date",
+          "request_id",
+          "review_note",
+          "start_date",
+          "status"
+        ],
+        "extra": [
+          "email_error",
+          "email_sent",
+          "payload",
+          "title",
+          "type",
+          "updated_at",
+          "user_id"
+        ]
+      },
+      "migration_flags_score": 0.0
+    },
+    "api": {
+      "endpoints": {
+        "precision": 0.6667,
+        "recall": 1.0,
+        "f1": 0.8,
+        "matched": [
+          "GET /api/v1/notifications",
+          "POST /api/v1/notifications/{id}/read"
+        ],
+        "missing": [],
+        "extra": [
+          "GET /notifications/unread-count"
+        ],
+        "semantic_matches": [
+          {
+            "gt": "GET /api/v1/notifications",
+            "pred": "GET /notifications",
+            "reason": "Same endpoint for listing notifications, only difference is API version prefix."
+          },
+          {
+            "gt": "POST /api/v1/notifications/{id}/read",
+            "pred": "PATCH /notifications/{id}/read",
+            "reason": "Both mark a notification as read; HTTP method differs (POST vs PATCH) but semantic role identical."
+          }
+        ]
+      },
+      "error_codes": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "NOT_FOUND"
+        ],
+        "extra": []
+      }
+    },
+    "code_symbols": {
+      "backend": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": [],
+        "missing": [
+          "EmailSender",
+          "MarkNotificationRead",
+          "NewDecisionNotification",
+          "Notification",
+          "SaveDecision",
+          "SendDecisionNotification",
+          "TraceNotify"
+        ],
+        "extra": []
+      },
+      "frontend": {
+        "precision": 0.25,
+        "recall": 0.25,
+        "f1": 0.25,
+        "matched": [
+          "Notification"
+        ],
+        "missing": [
+          "LeaveWorkspace",
+          "listNotifications",
+          "markNotificationRead"
+        ],
+        "extra": [
+          "Layout",
+          "MyRequestsPage",
+          "getStatusBadge"
+        ]
+      }
+    },
+    "invariants": {
+      "single_transaction_atomic": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      },
+      "new_entity_initialized": {
+        "predicted": false,
+        "ground_truth": true,
+        "match": false
+      },
+      "has_read_display_symmetry": {
+        "predicted": true,
+        "ground_truth": true,
+        "match": true
+      }
+    }
+  },
+  "llm_matcher": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+  },
+  "file_hallucination": {
+    "checked_files_total": 5,
+    "grounded_files": [],
+    "hallucinated_files": [
+      "src/api/leave.ts",
+      "src/components/Layout.tsx",
+      "src/pages/MyRequestsPage.tsx",
+      "src/routes/leave.routes.ts",
+      "src/services/leave.service.ts"
+    ],
+    "file_hallucination_rate": 1.0
+  },
+  "patch_applicability": {
+    "total_existing_file_diffs": 6,
+    "applicable_diffs": [],
+    "failed_diffs": [
+      {
+        "file": "src/services/leave.service.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:9"
+      },
+      {
+        "file": "src/routes/leave.routes.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:10"
+      },
+      {
+        "file": "src/routes/leave.routes.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:19"
+      },
+      {
+        "file": "src/api/leave.ts",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:9"
+      },
+      {
+        "file": "src/pages/MyRequestsPage.tsx",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:11"
+      },
+      {
+        "file": "src/components/Layout.tsx",
+        "reason": "error: corrupt patch at /var/folders/24/52r_hzm129sfs5x2xv8tw8r00000gn/T/tmpotjbrgav/_candidate.patch:9"
+      }
+    ],
+    "patch_applicability_rate": 0.0
+  }
+}
