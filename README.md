@@ -4,7 +4,7 @@ BPMN-driven engineering plan generator for ERP codebases.
 
 The project compares a baseline and a target BPMN 2.0 process model, computes a deterministic semantic delta, splits the changes into focused change units, retrieves relevant codebase context, and asks an LLM to produce an implementation plan covering database migrations, backend services, and frontend changes.
 
-> **Status:** MVP (`v0.2.0`). All three planning setups (`single_no_rag`, `single_rag`, `multi_rag`), the clean-baseline L1–L3 evaluation suite ([`evaluation/`](evaluation/README.md)), and publication figures ([`figures/`](figures/)) are implemented.
+> **Status:** MVP (`v0.2.0`). All three planning setups (`single_no_rag`, `single_rag`, `multi_rag`), and the clean-baseline L1–L3 evaluation suite ([`evaluation/`](evaluation/README.md)) are implemented.
 
 ---
 
@@ -145,7 +145,7 @@ Edit `backend/.env` and configure at least:
 
 - one provider API key,
 - `LLM_PROVIDER` and `LLM_MODEL`,
-- `SIMPLE_ERP_PATH` (or pass `target_repo_path` per request).
+- `SIMPLE_ERP_PATH`, which is not in `.env.example`, so add the line yourself: `SIMPLE_ERP_PATH="/absolute/path/to/target-repo"`. You can skip it if you load the repository from the web UI or pass `target_repo_path` per request.
 
 Start the API:
 
@@ -196,6 +196,8 @@ curl http://localhost:8000/api/v1/rag/status
 ```
 
 Indexing is synchronous and replaces the active index. Only one repository is indexed at a time.
+
+> Indexing overwrites `backend/data/rag_index.json`, which is tracked by Git and used as the clean baseline by the [evaluation suite](evaluation/README.md). Back it up before indexing if you plan to run evaluations.
 
 ### 3.4 Frontend Setup
 
@@ -271,7 +273,7 @@ Provider notes:
 |---|---|---|
 | `SIMPLE_ERP_PATH` | Recommended | Path to the target repository. Can be set in `backend/.env`. |
 | `TARGET_REPO_PATH` | Optional | Process-environment override read by the path resolver. Useful in shells and CI. |
-| `RAG_DATA_DIR` | No | Directory for `rag_index.json`; default `data` relative to the backend working directory |
+| `RAG_DATA_DIR` | No | Currently has no effect: the setting is defined, but the index is always stored in `data/` relative to the backend working directory |
 
 Path resolution order:
 
@@ -301,7 +303,6 @@ NVIDIA_API_KEY="<your-api-key>"
 NVIDIA_BASE_URL="https://integrate.api.nvidia.com/v1"
 
 SIMPLE_ERP_PATH="/absolute/path/to/target-repo"
-RAG_DATA_DIR="data"
 ```
 
 ### 4.5 Example OpenRouter Configuration
@@ -325,7 +326,11 @@ OPENROUTER_REASONING_MAX_TOKENS=2048
 
 1. Start the backend on port `8000` and the Vite dev server on port `5173`.
 2. Enter the target repository path in the toolbar and click **Load & Index**. This rebuilds the BM25 index and scans the repository for `.bpmn` files.
-3. Select a **Base BPMN** and a **New BPMN** from the repository file picker, or paste/upload XML manually.
+3. Load the two process models. The file picker fills whichever tab is active:
+   - open the **Base BPMN** tab, then choose the baseline file from the **Select BPMN** dropdown;
+   - open the **New BPMN** tab, then choose the target file from the same dropdown.
+
+   You can also click **Upload .bpmn** in each tab, or switch to **XML** and paste the model.
 4. Use the preview/XML toggle to inspect either model.
 5. Click **Analyze Diff** to view added, modified, and removed nodes and flows.
 6. Select a planning setup: single agent without RAG, single agent with RAG, or multi-agent with RAG.
@@ -334,9 +339,29 @@ OPENROUTER_REASONING_MAX_TOKENS=2048
    - one tab per change unit,
    - rendered Markdown, raw Markdown, or execution-spec JSON,
    - plan status and self-check results,
-   - agent execution trace for multi-agent runs,
+   - agent execution trace (one step for single-agent setups, one per agent step for multi-agent runs),
    - copy/download actions.
 9. Toggle the light/dark theme from the header. The preference is stored in `localStorage`.
+
+#### Try It with the Bundled Example
+
+The repository includes three baseline/target pairs in `evaluation/ground_truth/bpmn_cases/`, based on the `simple-cuti` leave-request process:
+
+| Case | Base BPMN | New BPMN |
+|---|---|---|
+| L1: quota deduction | `l1-pengajuan-cuti.bpmn` | `l1-pengajuan-cuti-update-1-act.bpmn` |
+| L2: notifications | `l2-permintaan-cuti.bpmn` | `l2-permintaan-cuti-v2.bpmn` |
+| L3: quota check | `l3-ajukan-permintaan-cuti.bpmn` | `l3-ajukan-cuti-v2.bpmn` |
+
+In the UI, upload one pair with **Upload .bpmn**, then continue from step 4 above. To check the diff from the project root without using an LLM:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/bpmn/diff-files" \
+  -F "old_file=@evaluation/ground_truth/bpmn_cases/l1-pengajuan-cuti.bpmn" \
+  -F "new_file=@evaluation/ground_truth/bpmn_cases/l1-pengajuan-cuti-update-1-act.bpmn"
+```
+
+The L1 pair should report `"total_changes": 4`. Generating a plan requires a working LLM API key.
 
 ### 5.2 Generate a Plan from the API
 
@@ -816,12 +841,7 @@ erp-agentic-planner/
 │   │   ├── single_rag/
 │   │   └── multi_rag/
 │   ├── retrieval/
-│   ├── meta/
 │   └── README.md
-├── figures/
-│   ├── fig1_plan_evaluation.*
-│   ├── fig2_retrieval_comparison.*
-│   └── fig3_crosscase_comparison.*
 └── README.md
 ```
 
@@ -887,7 +907,7 @@ Each chunk stores:
 
 Domains are inferred from repository paths such as `internal/<module>`, `features/<module>`, or `modules/<module>`, with a fallback to the filename stem or `general`.
 
-The index is persisted to `backend/data/rag_index.json` (or `RAG_DATA_DIR/rag_index.json`).
+The index is persisted to `backend/data/rag_index.json`.
 
 ### 9.3 Retrieval
 
